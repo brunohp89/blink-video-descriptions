@@ -1,0 +1,29 @@
+"""Builds describers from configuration."""
+
+from __future__ import annotations
+
+from blink_describer.config import AppConfig, GeminiConfig, OpenAICompatibleConfig
+from blink_describer.describers.base import BaseDescriber, DescriberError
+
+
+class CloudNotAllowedError(DescriberError):
+    """A cloud describer was requested but the paid tier was not confirmed."""
+
+
+def build_describer(name: str, config: AppConfig) -> BaseDescriber:
+    describer_config = config.describers[name]
+    if isinstance(describer_config, OpenAICompatibleConfig):
+        from blink_describer.describers.local_vision import LocalVisionDescriber
+
+        return LocalVisionDescriber(name, describer_config)
+    if isinstance(describer_config, GeminiConfig):
+        if not config.cloud.paid_tier_confirmed:
+            raise CloudNotAllowedError(
+                f"{name} is a cloud describer: set cloud.paid_tier_confirmed: true only after "
+                "checking that the API key belongs to a billing-enabled project (the free tier "
+                "may use inputs to improve Google products)."
+            )
+        from blink_describer.describers.gemini import GeminiDescriber
+
+        return GeminiDescriber(name, describer_config, strip_audio_track=config.media.strip_audio)
+    raise DescriberError(f"unsupported describer kind for {name}")  # pragma: no cover

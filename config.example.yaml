@@ -1,0 +1,76 @@
+# Copy to config.yaml (git-ignored) and adapt. Secrets go in .env, never here.
+
+# Local time zone for timestamps (SM2 filenames are in UTC).
+timezone: America/New_York
+
+# Camera name as it appears in SM2 clip filenames -> what the camera points at.
+# Used as prompt context. Names to be confirmed on real clips.
+cameras:
+  front: front door
+  driveway: driveway
+  backyard: backyard
+
+media:
+  keyframes: 6               # frames per clip for keyframe-based describers (4-8 suggested)
+  keyframe_max_width: 768    # px, frames are downscaled, never upscaled
+  keyframe_jpeg_quality: 4   # ffmpeg scale, 2 best .. 31 worst
+  strip_audio: true          # remove the audio track before sending video to the cloud
+
+cloud:
+  # Set to true only after checking that GEMINI_API_KEY belongs to a billing-enabled
+  # (paid tier) project. Free-tier inputs may be used to improve Google products.
+  paid_tier_confirmed: false
+
+describers:
+  lmstudio_pc:
+    kind: openai_compatible
+    base_url: http://gaming-pc.lan:1234/v1   # LAN host name or IP of the gaming PC
+    model: google/gemma-4-26b-a4b            # exact ID from GET /v1/models
+    api_key_env: LMSTUDIO_API_KEY
+    timeout_s: 180          # first call after idle includes JIT model load
+    temperature: 0.2
+    max_tokens: 1024
+    structured_output: true
+
+  gemini_flash_lite_video:
+    kind: gemini
+    model: gemini-3.1-flash-lite
+    input: video
+    # video_fps: 1.0          # optional sampling override (cost lever)
+    # media_resolution: low   # optional: low | medium | high (cost lever)
+    # thinking_level: minimal # optional: minimal | low | medium | high
+    price_input_per_mtok: 0.25    # launch post + Vertex pricing, 2026-11-24
+    price_output_per_mtok: 1.50
+    pricing_verified: true
+
+  gemini_flash_lite_frames:
+    kind: gemini
+    model: gemini-3.1-flash-lite
+    input: keyframes
+    price_input_per_mtok: 0.25
+    price_output_per_mtok: 1.50
+    pricing_verified: true
+
+  gemini_hydrogen_video:
+    kind: gemini
+    model: gemini-4-hydrogen      # confirm the exact ID on Google's models page
+    input: video
+    price_input_per_mtok: 1.50    # third-party sources only as of 2026-11-24
+    price_output_per_mtok: 7.50
+    pricing_verified: false
+
+  gemini_hydrogen_frames:
+    kind: gemini
+    model: gemini-4-hydrogen
+    input: keyframes
+    price_input_per_mtok: 1.50
+    price_output_per_mtok: 7.50
+    pricing_verified: false
+
+phase0a:
+  backends:
+    - lmstudio_pc
+    - gemini_flash_lite_video
+    - gemini_flash_lite_frames
+    - gemini_hydrogen_video
+    - gemini_hydrogen_frames

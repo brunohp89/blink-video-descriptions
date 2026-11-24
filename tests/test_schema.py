@@ -1,0 +1,44 @@
+from __future__ import annotations
+
+import pytest
+
+from blink_describer.describers.schema import (
+    InvalidDescriptionError,
+    description_json_schema,
+    parse_description,
+)
+from tests.conftest import VALID_JSON
+
+
+def test_parse_plain_json_normalises_tags() -> None:
+    desc = parse_description(VALID_JSON)
+    assert desc.activity == "delivery"
+    assert desc.vehicles == ["van"]
+    assert desc.package is True
+
+
+def test_parse_fenced_json_with_preamble() -> None:
+    text = f"Here is the result:\n```json\n{VALID_JSON}\n```"
+    assert parse_description(text).people_count == 1
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        "no json here",
+        '{"summary": "x"}',
+        VALID_JSON.replace('"delivery"', '"dancing"'),
+        VALID_JSON.replace("0.9", "1.5"),
+        VALID_JSON.replace("}", ', "extra": 1}'),
+    ],
+)
+def test_invalid_outputs(text: str) -> None:
+    with pytest.raises(InvalidDescriptionError):
+        parse_description(text)
+
+
+def test_schema_is_strict() -> None:
+    schema = description_json_schema()
+    assert schema["additionalProperties"] is False
+    assert set(schema["required"]) == set(schema["properties"])
