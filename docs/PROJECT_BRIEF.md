@@ -1,0 +1,268 @@
+# Blink AI Describer: Project Brief
+
+Working name: `blink-describer`. Personal, self-hosted project. Single user (Bruno), single household. Last updated: 2026-11-24.
+
+## 1. Goal
+
+When a Blink camera records a motion clip, automatically:
+
+1. get the clip file locally, without the Blink cloud API and without a Blink subscription,
+2. send it to a multimodal LLM that returns a short natural-language description (in Italian) plus structured tags,
+3. push a notification to my Android phone (Galaxy S26 Ultra) with the description and a thumbnail,
+4. keep an archive of clips + descriptions that I can browse, filter and search from my phone.
+
+Non-goals (for now): live view, arming/disarming cameras, controlling Blink settings, multi-user support, public internet exposure.
+
+## 2. Hardware and environment
+
+| Item | Details |
+|---|---|
+| Cameras | 3 Blink cameras (models to be confirmed, must be Local Storage eligible) |
+| Hub | Blink **Sync Module 2 (SM2)**, USB 2.0 Type-A port, currently in Local Storage mode with a USB stick |
+| Subscription | **None, and none planned.** Avoiding the subscription is the whole point of the project |
+| Host | **Raspberry Pi 4** (single host for everything: USB gadget + processing + API + UI + notifications) |
+| Storage | **Samsung 1 TB USB SSD** on a Pi 4 USB 3 (blue) port. Holds the gadget backing image, clip archive, SQLite DB |
+| Splitter | **GODIYMODULES Type-C Power and Data Splitter** (3x USB-C: power in, power+data to device, data-only to host) |
+| PSU | Raspberry Pi official 5V/3A USB-C PSU (or equivalent), needed because the SSD adds load |
+| AI (local) | Gaming PC on the LAN (RTX 5080, 16 GB VRAM) running **LM Studio** with **Gemma 4 26B-A4B**, server exposed on the local network (port 1234). Not always on |
+| AI (cloud) | Google Gemini API (AI Studio key, paid tier), fallback only. The consumer Gemini subscription does not cover API calls |
+| Network | Home Wi-Fi/LAN; remote access only via **Tailscale** |
+| Phone | Galaxy S26 Ultra; Android app `notif-control` (repo `brunohp89/notif-control`) already has a `NotificationListenerService` with notification access |
+| Constraints | Rented home: plug-in hardware only, no wiring. The Pi 4 must sit physically next to the SM2 |
+
+## 3. Key facts and constraints (researched Nov 2026)
+
+- **No official Blink API.** The only programmatic access is the reverse-engineered `blinkpy` library. Blink moved to OAuth v2 + 2FA and the login broke repeatedly between late 2025 and July 2026. We do not depend on it for the main path.
+- **USB gadget approach:** a Linux board in USB device mode presents a backing image file to the SM2 as a USB flash drive. The SM2 formats it as exFAT and writes clips into it. Documented and working with Pi Zero W / Zero 2 W by several projects (`OVR92/BlinkPi`, `renanfernandes/watchman`, `dwilliams6683/blinkpibridge`). Use them as references, not as dependencies.
+- **Pi 4 gadget mode:** only on the USB-C power port; requires `dtoverlay=dwc2,dr_mode=peripheral` in `/boot/firmware/config.txt` (Pi 4 has no OTG_ID line). Pi 4 mass-storage gadget is proven against embedded hosts (TeslaUSB, PiKVM). Raspberry Pi's OTG white paper warns that not every host handles Pi 4 OTG reliably, and **no public report of Pi 4 + SM2 was found**: Phase 0b must validate it.
+- **Splitter role:** the Pi 4 is powered by its own PSU through the splitter; only data lines (plus ground) go to the SM2. No power is drawn from, or back-fed into, the SM2 port.
+- **Observed SM2 path format:** `blink/YY-MM/YY-MM-DD/HH-MM-SS_<camera>_<seq>.mp4`, timestamps in UTC. Verify on real hardware.
+- **Local Storage clips stay until deleted.** Below ~375 MB free the SM2 stops saving. Cleanup is our responsibility. Removing the folder skeleton makes the SM2 ask for a reformat (known BlinkPi failure mode).
+- **Subscription interaction:** with an active subscription the SM2 only does a once-daily "Clip Backup". Not relevant as long as there is no subscription.
+- **Pi Zero 2 W:** out of stock at authorized US resellers (substrate shortage, Nov 2026). Possible future upgrade: move the gadget role to a Zero 2 W bought at list price (see 4.4).
+
+## 4. Architecture
+
+### 4.1 Overview (single host: Pi 4)
+
+```
+[Blink cams] --wifi--> [SM2] --USB data only--> [Splitter] <--5V PSU
+                                                    |
+                                          power + data (USB-C)
+                                                    v
+                    +------------------ Raspberry Pi 4 ------------------+
+                    | kernel USB gadget (configfs) <- usb.img on SSD      |
+                    |        |                                            |
+                    |  ingest (scan image read-only, detect new clips)    |
+                    |        v                                            |
+                    |  processor (FastAPI + worker + SQLite on SSD)       |
+                    |     |-> prefilter (optional, CPU detector)          |
+                    |     |-> describer chain --------------------------+--> [Gaming PC: LM Studio, Gemma 4 26B-A4B] (primary)
+                    |     |                   \-------------------------+--> [Gemini API Flash-Lite] (fallback)
+                    |     |-> notifier (ntfy / Pushover)                  |
+                    |     |-> ui (PWA)                                    |
+                    +-----------------------------------------------------+
+                                     ^                 |
+                    POST /hint       |                 | push + PWA over Tailscale
+                                     |                 v
+                         [Phone: notif-control]   [Phone: ntfy app + browser]
+```
+
+The phone notification is an optional low-latency **hint** that triggers fast polling, never the source of truth.
+
+### 4.2 Physical wiring
+
+- Splitter `POWER` port <- Pi 4 5V/3A USB-C PSU.
+- Splitter `DEVICE` (power + data out) port -> Pi 4 USB-C port, short USB-C to USB-C cable rated for 3 A.
+- Splitter `HOST/PC` (data only) port -> SM2 USB-A port, USB-C to USB-A cable that carries data (not charge-only).
+- Samsung SSD -> Pi 4 USB 3 port. If `dmesg` shows UAS errors with this SSD, add the `usb-storage.quirks=<VID>:<PID>:u` kernel parameter.
+- Port names differ per splitter brand: follow the labels on the board.
+
+### 4.3 Components
+
+1. **gadget** (systemd oneshot, root)
+   - Ensures SSD is mounted (systemd `RequiresMountsFor=`), creates the backing image if missing (`/mnt/ssd/blink/usb.img`, 16 GB, sparse), configures the mass-storage gadget via configfs/libcomposite (`removable=1`, `stall=0`), binds it to the UDC.
+   - Commands: `up`, `down`, `status`. Idempotent. Never formats the image itself: the SM2 does that from the Blink app.
+   - The gadget lives in the kernel, so crashes or restarts of the Python services do not drop the "USB drive". Only an OS reboot or `gadget down` does.
+
+2. **ingest** (systemd service)
+   - Loop: `echo 3 > /proc/sys/vm/drop_caches` (or targeted equivalent), attach the image read-only with partition scan (`losetup --read-only --partscan --find --show usb.img`), mount the **partition** (e.g. `/dev/loopNp1`, not the whole image: the SM2 most likely writes a partition table, verify in Phase 0b) with `-o ro`, scan for new `.mp4`, unmount, detach the loop device. exFAT has no journal, so `noload` (an ext3/ext4 option) does not apply: plain `ro` is enough. Interval 15 s by default; "fast mode" 3 s for 120 s after a hint.
+   - Ready check: size stable across two scans + `ffprobe` parses the file.
+   - Copies ready clips into the archive (`/mnt/ssd/blink-describer/clips/YYYY/MM/DD/`) and enqueues a processing job. Ledger in SQLite keyed by relative path + size + mtime.
+   - Must never write to the image while the gadget is bound (two filesystem drivers on the same exFAT = corruption).
+   - Nightly cleanup (default 04:00 local): `gadget down` -> mount read-write -> delete clips already archived and older than N days (default 3), keeping the `blink/` folder skeleton -> `fsck.exfat` -> unmount -> `gadget up`. The SM2 sees a short "drive removed" window; clips in that window may be lost, hence the night slot. Abort and alert if anything fails.
+
+3. **processor** (FastAPI + worker, same host)
+   - Extracts metadata (camera from filename, UTC timestamp -> local time zone from `config.yaml`, default `America/New_York`, duration), creates a thumbnail (ffmpeg, frame at ~40% of duration).
+   - Worker: calls the describer, stores the result, evaluates rules, triggers the notifier.
+   - `POST /hint` (from notif-control): switches ingest to fast mode. Auth with a shared token, Tailscale only.
+   - Read API for the UI: list/filter/search clips, stream video, thumbnails.
+   - Job queue: SQLite-backed table (no Redis). Idempotent jobs, exponential backoff, dead-letter state.
+
+4. **notifier** (module, `Notifier` protocol)
+   - Default: **ntfy** self-hosted on the Pi 4, reachable via Tailscale. Title = camera + local time, body = description, attachment = thumbnail, click URL = clip page in the UI.
+   - Alternative: Pushover.
+   - Rules (YAML): e.g. notify only if `people_count > 0 or vehicles or package or unusual`; quiet hours per camera; merge events from the same camera within 60 s into one notification.
+
+5. **ui** (PWA served by processor)
+   - Timeline by day, filter by camera/tag, video player, description, full-text search (SQLite FTS5). Tailscale only.
+
+6. **notif-control integration** (Android, Kotlin, separate repo)
+   - On a notification from the Blink app package: `POST /hint` with camera name (best-effort parse) and timestamp. Fire-and-forget, short timeout.
+
+### 4.4 Future topology (optional)
+
+When a Pi Zero 2 W is available at list price, move `gadget` + `ingest` to it (powered from the SM2 USB port), and have ingest upload clips to the Pi 4 over HTTP. Benefit: Pi 4 reboots no longer drop the USB drive, and the Pi 4 no longer needs to sit next to the SM2. Design for this now: ingest hands clips to the processor through a `ClipSink` interface with two implementations, `LocalSink` (same host, default) and `HttpSink` (remote, with local outbox and retry).
+
+### 4.5 Fallback: API-based ingestion (blinkpy)
+
+Only if Pi 4 gadget mode does not work with the SM2. `blinkpy` on the Pi 4 with persisted auth (2FA once), triggered by `/hint`, background poll no faster than every 60 s, Local Storage flow (manifest -> request upload -> download). Behind a `ClipSource` protocol so the rest of the pipeline is unchanged. Pin the version and alert on auth failures.
+
+## 5. AI description
+
+**Strategy: local first, cloud as fallback.** Primary describer is the local Gemma 4 on the gaming PC (free, private). The Gemini API is used only when the PC is unreachable, or as an optional escalation.
+
+- Cloud provider: **Google Gemini API**, native video input. Model configurable. Phase 0a compares on the same clips:
+  - `gemini-3.1-flash-lite` (cheapest, default cloud fallback). Verified 2026-11-24 in Google docs: stable model ID, accepts video input, $0.25 / $1.50 per 1M input/output tokens (launch post and Vertex pricing; the AI Studio pricing page row was not confirmed).
+  - `gemini-4-hydrogen` (Gemini 4 family, released 2026-11-12, $1.50 / $7.50 per 1M input/output tokens, roughly 6x Flash-Lite on input). As of 2026-11-24 model ID and pricing are confirmed only by third-party sources (one outlier lists $1.875 / $9.375): confirm model ID, pricing and video input support on Google's official pricing and models pages before Phase 0a. Some sources report a free tier for this model: irrelevant, the free tier is excluded (see below).
+  - Optional design: Flash-Lite for every clip, escalate to Hydrogen only when confidence is low or `unusual` is true.
+- Bruno's consumer Gemini subscription (Gemini app) does **not** cover API calls: the pipeline needs an AI Studio API key with its own billing.
+- **Paid API tier** for any cloud call in production (see data-use note below). Re-check Google's terms before going live.
+- **Local, free option: `LocalVisionDescriber`** using the **OpenAI-compatible API of LM Studio**, already installed on Bruno's gaming PC (RTX 5080, 16 GB VRAM) with **Gemma 4 26B-A4B** (confirmed). The model itself is multimodal (text + image input, ~550M-parameter vision encoder) and LM Studio lists Gemma 4 with vision support, but some GGUF builds ship the vision projector (`mmproj`) as a separate file: check the vision badge in LM Studio and run a single-image smoke test before anything else. The LM Studio server runs as a headless "Local LLM Service" on port 1234 with "allow network connections" on, "Require Authentication" on (API token stored in `.env` as `LMSTUDIO_API_KEY`, sent as `Authorization: Bearer`), JIT model loading with 60 min idle TTL (first call after idle pays a model-load delay), and a Windows Firewall inbound rule that allows TCP 1234 only from the Pi 4 IP (requires a DHCP reservation for the Pi 4 on the router, otherwise the rule breaks when the lease changes). Verify from the Pi 4 with `curl -H "Authorization: Bearer $LMSTUDIO_API_KEY" http://<pc>:1234/v1/models`; the Pi 4 calls `POST http://<pc>:1234/v1/chat/completions` with 4-8 keyframes as base64 `image_url` parts (extracted by ffmpeg). Keep base URL and model name in config, so the same describer also works with Ollama or any OpenAI-compatible server. Qwen3-VL 8B is an alternative model to test. Zero cost, footage never leaves the house. Limitation: the PC must be on; when it is not reachable, the job either waits in the queue (configurable max delay) or falls back to the cloud describer.
+- **Describer chain** (config): e.g. `[lmstudio_pc, gemini_flash_lite]`, first available wins (health check on `GET /v1/models` with the bearer token and a short timeout; with JIT loading this endpoint lists downloaded models, so a passing health check does not mean the model is already loaded). Phase 0a compares the local Gemma vs Flash-Lite vs Hydrogen on the same clips.
+- **Optional pre-filter on the Pi 4:** a lightweight object detector (e.g. YOLO nano class, CPU) on a few frames per clip. Clips with no person/vehicle/animal get a template description ("no relevant activity") and no LLM call and no notification. Cuts LLM calls and false-positive notifications.
+- Optional cloud provider behind the same `Describer` protocol: Anthropic Claude with keyframes, for comparison.
+- Do **not** use the Gemini API free tier in production: under unpaid services Google may use inputs to improve its products and human reviewers may read them, and Google advises against sending personal information. Home footage is personal information.
+- Strict JSON output, validated with Pydantic, one retry on invalid output:
+
+```json
+{
+  "summary": "One sentence, max 20 words, in Italian.",
+  "people_count": 0,
+  "vehicles": [],
+  "animals": [],
+  "package": false,
+  "activity": "arriving|leaving|passing|loitering|delivery|other|none",
+  "unusual": false,
+  "confidence": 0.0
+}
+```
+
+- Prompt context: camera name and location (e.g. "front door", "driveway", "backyard"), local time. Describe only what is visible, never identify people, return "no relevant activity" for false positives (wind, light, shadows).
+- Cost estimate (assumptions to verify in Phase 0a: ~300 tokens/s of video at default sampling including the audio track, 30 s clip, ~200 output tokens; the per-second token rates come from older Gemini docs and must be measured on the current models):
+  - Flash-Lite 3.1: ~9k x $0.25/M + 200 x $1.50/M = $0.00225 + $0.0003 = ~$0.0026 per clip, ~$4/month at 50 clips/day.
+  - Hydrogen: ~9k x $1.50/M + 200 x $7.50/M = $0.0135 + $0.0015 = ~$0.015 per clip, ~$23/month at 50 clips/day.
+  - Cost levers: strip the audio track with ffmpeg before upload (Blink clips carry audio, which Gemini bills as input tokens), lower video sampling fps / media resolution in the request, send keyframes instead of video if Phase 0a shows equal quality, trim clips to the first N seconds, skip clips shorter than a threshold, escalation design above. Log real token usage per clip from the API response and expose monthly cost in the UI.
+
+## 6. Data and storage
+
+SSD layout:
+
+```
+/mnt/ssd/blink/usb.img                 # gadget backing image (SM2-owned exFAT)
+/mnt/ssd/blink-describer/clips/...     # archived clips + thumbnails
+/mnt/ssd/blink-describer/db.sqlite     # WAL mode
+/mnt/ssd/blink-describer/logs/
+```
+
+Tables:
+
+- `clips(id, camera, recorded_at_utc, recorded_at_local, duration_s, path, thumb_path, size_bytes, source, sha256, created_at)`
+- `ingest_ledger(rel_path, size_bytes, mtime, clip_id, first_seen_at, archived_at)`
+- `descriptions(clip_id, provider, model, summary, tags_json, raw_json, latency_ms, cost_usd_est, created_at)`
+- `jobs(id, clip_id, kind, status, attempts, next_run_at, last_error)`
+- `notifications(id, clip_id, channel, sent_at, status)`
+- `descriptions_fts` (FTS5 over summary + tags)
+
+Archive retention configurable (default 90 days, 1 TB is plenty). Optional `rclone` sync to a Google Drive folder.
+
+## 7. Tech stack
+
+- Raspberry Pi OS Lite 64-bit (current release), Python 3.12, `uv`, FastAPI + Uvicorn, Pydantic v2, SQLite (WAL), `httpx`, `ffmpeg`/`ffprobe`, `exfatprogs`, `google-genai` SDK, `openai` SDK (pointed at LM Studio's OpenAI-compatible endpoint). Pre-filter (optional): a small ONNX/TFLite object detector on CPU, picked in Phase 1.
+- Type hints everywhere, `ruff` + `mypy --strict` on `src/`, `pytest`.
+- systemd units per component; config via `.env` + `config.yaml` (cameras, rules, retention, intervals). Secrets never committed.
+- PWA: plain HTML + htmx (or a tiny JS layer), no heavy build chain.
+
+## 8. Repo layout
+
+```
+blink-describer/
+  README.md
+  pyproject.toml
+  config.example.yaml
+  .env.example
+  src/blink_describer/
+    gadget/        # configfs setup/teardown, image creation
+    ingest/        # scanner, ledger, cleanup, ClipSink (local/http)
+    sources/       # ClipSource protocol: gadget, blinkpy (fallback)
+    processor/     # FastAPI app, worker, storage, thumbnails
+    describers/    # Describer protocol: local_vision (LM Studio/OpenAI-compatible), gemini, claude_frames; chain with fallback
+    prefilter/     # optional CPU object detector on the Pi 4
+    notifiers/     # Notifier protocol: ntfy, pushover
+    rules/
+    ui/            # PWA static files + templates
+  deploy/
+    boot/          # config.txt / cmdline.txt snippets
+    systemd/
+    scripts/       # install, health check
+  experiments/
+    phase0a_describe.py   # standalone comparison on a folder of clips: LM Studio Gemma vs Gemini models
+  tests/
+    fixtures/      # tiny synthetic clips only; real clips stay out of git
+```
+
+## 9. Milestones
+
+**Phase 0a: AI spike (no new hardware needed, start now)**
+1. Safely eject the current USB stick from the Blink app, copy ~20 real clips to a PC, reinsert.
+2. Verify LM Studio is reachable on the LAN (`curl -H "Authorization: Bearer $LMSTUDIO_API_KEY" http://<pc>:1234/v1/models`) and that Gemma 4 26B-A4B accepts images (single-image smoke test, check `mmproj` if it fails).
+3. Confirm `gemini-4-hydrogen` model ID, pricing and video support on Google's official pages.
+4. `experiments/phase0a_describe.py`: run the same clips through (a) local Gemma 4 via LM Studio with keyframes, (b) `gemini-3.1-flash-lite` with native video, (c) `gemini-4-hydrogen` with native video, (d) both Gemini models with the **same keyframes** given to Gemma, with the prompt above. Variant (d) separates the model effect from the input-format effect (video vs keyframes) and tells whether keyframes are good enough for the cheaper cloud path. Audio stripped before upload. Output a CSV with summary, tags, latency, token usage (from the API response), cost per backend. Paid API key (a few cents for 20 clips).
+5. Judge Italian quality, false-positive handling, latency. Confirm local as primary and pick the cloud fallback model and input format.
+
+**Phase 0b: Gadget spike (when the splitter arrives)**
+1. Prepare the Pi 4: OS update, SSD mounted, `dwc2` overlay, gadget script.
+2. Wire splitter, connect to SM2. Check: SM2 enumerates the drive, Blink app offers to format it, clips appear in the image, Blink app can still play local clips.
+3. Measure latency: motion -> Blink phone notification -> clip stable in the image.
+4. Robustness: SM2 power cycle, Pi 4 reboot, `gadget down/up`, cleanup cycle without reformat prompt.
+5. Go/no-go. If no-go: fallback 4.5, or wait for a Pi Zero 2 W.
+
+**Phase 1: MVP pipeline**
+gadget + ingest + processor + describer chain (LM Studio primary, Gemini Flash-Lite fallback) + ntfy push with thumbnail. Idempotency, retries, structured logging, systemd, health check endpoint.
+
+**Phase 2: Viewer**
+PWA: timeline, filters, player, FTS search. Retention, optional Drive sync.
+
+**Phase 3: Smart layer**
+notif-control `/hint`, rules engine and de-duplication, daily digest notification, natural-language search over descriptions.
+
+## 10. Risks
+
+| Risk | Mitigation |
+|---|---|
+| SM2 does not work reliably with Pi 4 OTG | Phase 0b first; fallback to blinkpy or a Pi Zero 2 W later |
+| Pi 4 reboot drops the USB drive, clips lost | No unattended reboots or auto-updates; manual maintenance windows; future Zero 2 W topology |
+| exFAT read while SM2 writes, partial/corrupt reads | Read-only mount per scan, cache drop, size-stability + ffprobe check, never write while gadget is bound |
+| SM2 asks to reformat after cleanup | Keep folder skeleton, `gadget down` during deletes, fsck before re-binding |
+| Samsung SSD UAS issues on Pi 4 | Check `dmesg`, apply usb-storage quirk if needed |
+| Under-voltage (Pi 4 + SSD) | Official 5V/3A PSU, short 3 A rated cable to the splitter, monitor `vcgencmd get_throttled` in the health check |
+| Generic splitter quality | Verify no 5V on the data port with a multimeter or USB meter before connecting the SM2 |
+| LLM hallucinations | Strict schema, "only what is visible", confidence field, always link to the clip |
+| Gaming PC off or busy (gaming), local model unavailable | Health check before each job, queue with max delay, then Gemini fallback; LM Studio JIT model loading may add latency on first call |
+| Privacy of home footage | Local model first, paid API tier for fallback (never free tier), Tailscale only, retention limits |
+
+## 11. Open questions
+
+1. Exact Blink camera models.
+2. Pi 4 RAM size and which other services already run on it.
+3. Network for the Pi 4 at the SM2 location: Ethernet available or Wi-Fi only?
+4. ntfy vs Pushover.
+5. Is the gaming PC usually on? Decides whether the local describer is primary or occasional.
+
+## 12. Working conventions for this repo
+
+- Code, comments, docstrings, commit messages, branch names and docs in English.
+- No AI tool listed as author or co-author anywhere (no `Co-Authored-By` trailers, no "Generated with" lines, no session links, no mentions in files).
+- Git: work and push directly on `main` (no feature branches). Commit author and committer: `Bruno Pinto <55148471+brunohp89@users.noreply.github.com>` (GitHub noreply address, never a personal email).
+- Ask before committing or pushing; ask before any destructive action (deleting clips, wiping or reformatting the backing image, force-push, changing boot config).
+- Production-quality code: clear naming, type hints, error handling at I/O boundaries.
