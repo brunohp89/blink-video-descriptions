@@ -6,6 +6,7 @@ import base64
 import logging
 import os
 
+import httpx
 import openai
 from openai import OpenAI
 from openai.types.chat import (
@@ -25,6 +26,7 @@ from blink_describer.describers.base import (
 from blink_describer.describers.prompt import SYSTEM_PROMPT, keyframe_label, keyframes_intro
 from blink_describer.describers.schema import description_json_schema
 from blink_describer.gpu_guard import GpuGuard
+from blink_describer.lmstudio import model_loaded
 
 logger = logging.getLogger(__name__)
 
@@ -43,11 +45,13 @@ class LocalVisionDescriber(BaseDescriber):
         config: OpenAICompatibleConfig,
         client: OpenAI | None = None,
         gpu_guard: GpuGuard | None = None,
+        http_client: httpx.Client | None = None,
     ) -> None:
         super().__init__(name=name, model=config.model, input_mode="keyframes")
         self._config = config
+        api_key = os.environ.get(config.api_key_env) if config.api_key_env else None
+        self._api_key = api_key
         if client is None:
-            api_key = os.environ.get(config.api_key_env) if config.api_key_env else None
             if config.api_key_env and not api_key:
                 logger.warning("%s: %s is not set, calling without auth", name, config.api_key_env)
             client = OpenAI(
@@ -60,16 +64,26 @@ class LocalVisionDescriber(BaseDescriber):
         if gpu_guard is None and config.gpu_guard is not None:
             gpu_guard = GpuGuard(config.gpu_guard)
         self._gpu_guard = gpu_guard
+        self._http = http_client or httpx.Client()
 
     def is_available(self) -> bool:
         """True if the GPU is free for us and the server lists the configured model.
 
-        The GPU guard (if configured) runs first, so nothing is sent to LM Studio while
-        the PC is gaming. With JIT loading the model list contains downloaded models, so
-        a positive answer does not mean the model is already in VRAM.
+        The GPU guard (if configured) runs first, so no inference is sent to LM Studio
+        while the PC is gaming; LM Studio is only asked whether the model is loaded,
+        which decides how much free VRAM is required. With JIT loading the model list
+        contains downloaded models, so a positive answer does not mean the model is
+        already in VRAM.
         """
         if self._gpu_guard is not None:
-            verdict = self._gpu_guard.check()
+            loaded = model_loaded(
+                self._http,
+                self._config.base_url,
+                self.model,
+                self._api_key,
+                self._config.health_timeout_s,
+            )
+            verdict = self._gpu_guard.check(model_loaded=loaded)
             if not verdict.allowed:
                 logger.warning("%s skipped: %s", self.name, verdict.reason)
                 return False

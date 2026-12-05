@@ -44,7 +44,10 @@ class GpuGuardConfig(_StrictModel):
     token_env: str | None = "GPU_AGENT_TOKEN"
     timeout_s: float = Field(default=3.0, gt=0)
     gpu_index: int = Field(default=0, ge=0)
-    min_free_vram_mb: int = Field(default=7000, ge=0)
+    # Free VRAM needed to LOAD the model (weights + margin; Qwen3.5-9B uses ~7 GB).
+    min_free_vram_mb: int = Field(default=8000, ge=0)
+    # Free VRAM required when the model is already loaded (or its state is unknown).
+    min_free_vram_loaded_mb: int = Field(default=1000, ge=0)
     max_gpu_util_pct: float = Field(default=30.0, ge=0, le=100)
     # What to do when the agent does not answer: "deny" protects gaming sessions.
     on_unreachable: Literal["deny", "allow"] = "deny"

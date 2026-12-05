@@ -119,17 +119,35 @@ def test_guard_allows_idle_gpu() -> None:
 
 
 @pytest.mark.parametrize(
-    ("payload", "reason"),
+    ("payload", "loaded", "reason"),
     [
-        (_payload(busy=["Game.exe"]), "game running"),
-        (_payload(util=95), "GPU busy"),
-        (_payload(free=3000), "low free VRAM"),
+        (_payload(busy=["Game.exe"]), True, "game running"),
+        (_payload(util=95), True, "GPU busy"),
+        (_payload(free=3000), False, "to load the model"),
+        (_payload(free=500), True, "with the model loaded"),
     ],
 )
-def test_guard_denies_when_gaming(payload: dict[str, Any], reason: str) -> None:
-    verdict = _guard(payload).check()
+def test_guard_denies_when_gaming(payload: dict[str, Any], loaded: bool, reason: str) -> None:
+    verdict = _guard(payload).check(model_loaded=loaded)
     assert not verdict.allowed
     assert reason in verdict.reason
+
+
+# Values measured on the RTX 5080 (2026-12-05).
+@pytest.mark.parametrize(
+    ("util", "free", "loaded", "allowed"),
+    [
+        (1, 11838, False, True),  # idle, nothing loaded
+        (1, 4815, True, True),  # idle, Qwen3.5-9B loaded: must stay usable
+        (1, 4815, None, True),  # same, LM Studio cannot tell: utilisation decides
+        (87, 5696, False, False),  # The Witcher 3 running
+        (2, 5696, False, False),  # The Witcher 3 paused: no room to load the model
+    ],
+)
+def test_guard_on_measured_values(
+    util: float, free: int, loaded: bool | None, allowed: bool
+) -> None:
+    assert _guard(_payload(util=util, free=free)).check(model_loaded=loaded).allowed is allowed
 
 
 def test_guard_unreachable_policy() -> None:

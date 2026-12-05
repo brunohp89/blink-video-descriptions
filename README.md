@@ -68,7 +68,7 @@ Before every call to LM Studio the describer asks a small agent running on the g
 
 - a program listed in `gpu_agent_busy.txt` is running (your games);
 - GPU utilisation is above `max_gpu_util_pct` (default 30%);
-- free VRAM is below `min_free_vram_mb` (default 7000 MB);
+- free VRAM is too low: `min_free_vram_mb` (default 8000 MB) when the model still has to be loaded, `min_free_vram_loaded_mb` (default 1000 MB) when LM Studio already has it in memory. The describer asks LM Studio's native API (`/api/v0/models`, then `/api/v1/models`) whether the model is loaded; if neither answers, the smaller threshold applies and GPU utilisation stays the main signal;
 - the agent does not answer (`on_unreachable: deny`).
 
 The agent samples `nvidia-smi` three times and keeps the worst values. It reports only the names of busy-listed programs that are running, never the full process list.

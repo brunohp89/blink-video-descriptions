@@ -58,7 +58,11 @@ describers:
     gpu_guard:
       url: http://10.5.0.2:8765/status
       token_env: GPU_AGENT_TOKEN
-      min_free_vram_mb: 7000     # model not loaded needs ~7 GB; calibrate with --print
+      # VRAM rule depends on whether LM Studio already has the model in memory.
+      # Measured on the RTX 5080: Qwen3.5-9B takes ~7 GB; free VRAM is ~4.8 GB with
+      # Qwen loaded and the PC idle, ~5.7 GB with The Witcher 3 running.
+      min_free_vram_mb: 8000         # needed to load the model
+      min_free_vram_loaded_mb: 1000  # needed when the model is already loaded
       max_gpu_util_pct: 30
       on_unreachable: deny       # deny | allow
 

@@ -38,7 +38,13 @@ class GpuGuard:
         action = "allowing" if allowed else "denying"
         return GpuVerdict(allowed, f"GPU agent unavailable ({why}), {action} local inference")
 
-    def check(self) -> GpuVerdict:
+    def check(self, model_loaded: bool | None = None) -> GpuVerdict:
+        """Decide whether local inference may run now.
+
+        ``model_loaded`` changes the VRAM rule: a model already in VRAM only needs a
+        small margin, while loading it needs room for its weights. When unknown (None)
+        the smaller margin is used and GPU utilisation stays the main signal.
+        """
         cfg = self._config
         try:
             response = self._client.get(cfg.url, headers=self._headers, timeout=cfg.timeout_s)
@@ -67,6 +73,11 @@ class GpuGuard:
 
         if util > cfg.max_gpu_util_pct:
             return GpuVerdict(False, f"GPU busy: {util:.0f}% > {cfg.max_gpu_util_pct:.0f}%")
-        if free_mb < cfg.min_free_vram_mb:
-            return GpuVerdict(False, f"low free VRAM: {free_mb} MB < {cfg.min_free_vram_mb} MB")
-        return GpuVerdict(True, f"GPU idle: {util:.0f}% util, {free_mb} MB free")
+        if model_loaded is False:
+            required, why = cfg.min_free_vram_mb, "to load the model"
+        else:
+            required, why = cfg.min_free_vram_loaded_mb, "with the model loaded"
+        if free_mb < required:
+            return GpuVerdict(False, f"low free VRAM: {free_mb} MB < {required} MB {why}")
+        loaded = {True: "loaded", False: "not loaded", None: "load state unknown"}[model_loaded]
+        return GpuVerdict(True, f"GPU idle: {util:.0f}% util, {free_mb} MB free, model {loaded}")
