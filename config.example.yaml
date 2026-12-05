@@ -30,7 +30,7 @@ notifications:
   on_vehicles: true
   on_package: true
   on_unusual: true
-  on_animals: false
+  on_animals: true          # wildlife around the house (also your own pets)
   # People seen inside the house notify only in this window (local time, may wrap
   # past midnight). Keep the quotes: unquoted 18:00 is read by YAML as a number.
   indoor_people_from: "18:00"

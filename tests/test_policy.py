@@ -24,7 +24,7 @@ def _indoor_only(when: datetime | None, policy: NotificationPolicyConfig = POLIC
         people_outside=0,
         people_inside=1,
         has_vehicles=False,
-        has_animals=True,
+        has_animals=False,
         package=False,
         unusual=False,
         recorded_at_local=when,
@@ -56,9 +56,10 @@ def test_indoor_people_unknown_time_follows_policy() -> None:
     assert not _indoor_only(None, skip)
 
 
-def test_animals_alone_do_not_notify_by_default() -> None:
+@pytest.mark.parametrize(("on_animals", "expected"), [(True, True), (False, False)])
+def test_animals_alone_follow_policy(on_animals: bool, expected: bool) -> None:
     decision = decide(
-        POLICY,
+        NotificationPolicyConfig(on_animals=on_animals),
         people_outside=0,
         people_inside=0,
         has_vehicles=False,
@@ -67,7 +68,8 @@ def test_animals_alone_do_not_notify_by_default() -> None:
         unusual=False,
         recorded_at_local=_at(2, 0),
     )
-    assert not decision.notify
+    assert decision.notify is expected
+    assert POLICY.on_animals  # default: animals notify
 
 
 def test_outside_person_package_and_vehicle_reasons() -> None:

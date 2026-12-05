@@ -102,7 +102,7 @@ The phone notification is an optional low-latency **hint** that triggers fast po
 4. **notifier** (module, `Notifier` protocol)
    - Default: **ntfy** self-hosted on the Pi 4, reachable via Tailscale. Title = camera + local time, body = description, attachment = thumbnail, click URL = clip page in the UI.
    - Alternative: Pushover.
-   - Rules (YAML, `notifications:` in config, implemented in `rules/policy.py`): notify on people outside, vehicles, packages or unusual behaviour; animals alone do not notify; people seen only inside the house notify only in the evening/night window (default 18:00-06:00 local). Still to do: quiet hours per camera; merge events from the same camera within 60 s into one notification.
+   - Rules (YAML, `notifications:` in config, implemented in `rules/policy.py`): notify on people outside, vehicles, packages, unusual behaviour or animals (Bruno wants to know which wildlife is around; own pets trigger too); people seen only inside the house notify only in the evening/night window (default 18:00-06:00 local). Still to do: quiet hours per camera; merge events from the same camera within 60 s into one notification.
 
 5. **ui** (PWA served by processor)
    - Timeline by day, filter by camera/tag, video player, description, full-text search (SQLite FTS5). Tailscale only.

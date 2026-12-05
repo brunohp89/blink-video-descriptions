@@ -108,7 +108,7 @@ class NotificationPolicyConfig(_StrictModel):
     on_vehicles: bool = True
     on_package: bool = True
     on_unusual: bool = True
-    on_animals: bool = False
+    on_animals: bool = True
     # People seen inside the house notify only in this local-time window (evening and
     # night). The window may wrap past midnight. Quote the values in YAML ("18:00").
     indoor_people_from: time = time(18, 0)

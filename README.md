@@ -60,7 +60,7 @@ Every describer returns the same JSON. People are split in two fields:
 
 `activity` cannot be `none` when people, vehicles, animals or a package are present outside: such output is rejected and retried once.
 
-`notifications:` in the config decides when a clip triggers a push. Defaults: people outside, vehicles, packages and unusual behaviour notify; animals alone do not; people inside notify only between `indoor_people_from` and `indoor_people_until` (18:00 to 06:00 local time). Phase 0a writes the decision in the `notify` and `notify_reasons` columns.
+`notifications:` in the config decides when a clip triggers a push. Defaults: people outside, vehicles, packages, unusual behaviour and animals (wildlife around the house) notify; people inside notify only between `indoor_people_from` and `indoor_people_until` (18:00 to 06:00 local time). Phase 0a writes the decision in the `notify` and `notify_reasons` columns.
 
 ## GPU guard: no local inference while gaming
 
