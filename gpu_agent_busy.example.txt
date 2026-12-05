@@ -1,0 +1,7 @@
+# Copy to gpu_agent_busy.txt (git-ignored) on the gaming PC.
+# One executable name per line, as shown in Task Manager > Details.
+# While any of these runs, the Pi does not use the local model.
+# Examples (replace with your games and GPU-heavy apps):
+# Cyberpunk2077.exe
+# eldenring.exe
+# obs64.exe

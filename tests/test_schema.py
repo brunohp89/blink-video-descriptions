@@ -31,6 +31,8 @@ def test_parse_fenced_json_with_preamble() -> None:
         VALID_JSON.replace('"delivery"', '"dancing"'),
         VALID_JSON.replace("0.9", "1.5"),
         VALID_JSON.replace("}", ', "extra": 1}'),
+        VALID_JSON.replace('"delivery"', '"none"'),
+        VALID_JSON.replace('"people_indoor_visible": 0, ', ""),
     ],
 )
 def test_invalid_outputs(text: str) -> None:
@@ -42,3 +44,12 @@ def test_schema_is_strict() -> None:
     schema = description_json_schema()
     assert schema["additionalProperties"] is False
     assert set(schema["required"]) == set(schema["properties"])
+
+
+def test_indoor_people_alone_allow_activity_none() -> None:
+    text = (
+        '{"summary": "Una persona è visibile dentro casa.", "people_count": 0, '
+        '"people_indoor_visible": 1, "vehicles": [], "animals": [], "package": false, '
+        '"activity": "none", "unusual": false, "confidence": 0.8}'
+    )
+    assert parse_description(text).people_indoor_visible == 1

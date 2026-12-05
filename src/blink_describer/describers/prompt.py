@@ -17,25 +17,34 @@ Rules:
 - Never identify, name or speculate about who a person is, and never describe ethnicity, \
 age or other sensitive traits. Use neutral words such as "una persona", "un uomo", "una donna" \
 only when obvious.
+- Separate people outside the house from people seen inside it. A person seen only through \
+a window or a glass door, or standing in an open doorway without stepping out, is inside.
 - Many clips are false positives (wind, rain, snow, insects, headlights, light changes, \
-shadows, compression noise). In that case set "activity" to "none", "people_count" to 0, \
-empty lists, "package" false, "unusual" false and "summary" to "{NO_ACTIVITY_SUMMARY}".
+shadows, reflections, compression noise). If nothing relevant happens outside and nobody is \
+visible inside, set "activity" to "none", both people counts to 0, empty lists, "package" \
+false, "unusual" false and "summary" to "{NO_ACTIVITY_SUMMARY}".
+- When the camera view is described in Italian, reuse those Italian words for places \
+(for example "terrazza", not a translation of an English word).
 
 Fields:
-- "summary": one sentence in Italian, at most 20 words, present tense, no preamble.
-- "people_count": number of distinct people visible during the clip.
+- "summary": one sentence in Italian, at most 20 words, present tense, no preamble. \
+Mention people inside the house when visible.
+- "people_count": number of distinct people OUTSIDE the house during the clip.
+- "people_indoor_visible": number of distinct people visible only INSIDE the house.
 - "vehicles": moving or arriving/leaving vehicles, English lowercase singular nouns \
 (car, truck, van, motorcycle, bicycle, bus, other). Ignore vehicles that stay parked.
 - "animals": English lowercase singular nouns (dog, cat, deer, bird, squirrel, other).
 - "package": true only if a parcel or package is carried, delivered, picked up or left.
-- "activity": one of arriving, leaving, passing, loitering, delivery, other, none.
-- "unusual": true only for behaviour a homeowner should check: trying doors or windows, \
-looking into windows or cars, lingering at night, climbing fences, taking items.
+- "activity": one of arriving, leaving, passing, loitering, delivery, other, none. It must \
+not be "none" when "people_count" > 0, "vehicles" or "animals" are not empty, or "package" \
+is true. Use "other" when something happens outside that fits no other value.
+- "unusual": true only for behaviour a homeowner should check: trying doors or windows \
+from outside, looking into windows or cars, lingering at night, climbing fences, taking items.
 - "confidence": 0.0 to 1.0, how sure you are of the summary.
 
 Return only the JSON object, with exactly these keys and no Markdown:
-{{"summary": "...", "people_count": 0, "vehicles": [], "animals": [], "package": false, \
-"activity": "none", "unusual": false, "confidence": 0.0}}
+{{"summary": "...", "people_count": 0, "people_indoor_visible": 0, "vehicles": [], \
+"animals": [], "package": false, "activity": "none", "unusual": false, "confidence": 0.0}}
 """
 
 
@@ -59,13 +68,13 @@ def _part_of_day(hour: int) -> str:
 
 def context_text(context: ClipContext) -> str:
     camera = context.camera or "unknown camera"
-    where = f" pointing at the {context.location}" if context.location else ""
+    view = f" View: {context.location}." if context.location else ""
     if context.recorded_at_local is not None:
         ts = context.recorded_at_local
         when = f"{ts:%A %Y-%m-%d %H:%M} local time ({_part_of_day(ts.hour)})"
     else:
-        when = "unknown time"
-    return f"Camera: {camera}{where}. Recorded: {when}. Clip duration: {context.duration_s:.0f} s."
+        when = "unknown time (judge day or night only from the image)"
+    return f"Camera: {camera}.{view} Recorded: {when}. Clip duration: {context.duration_s:.0f} s."
 
 
 def video_instruction(context: ClipContext) -> str:

@@ -4,9 +4,16 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 Activity = Literal["arriving", "leaving", "passing", "loitering", "delivery", "other", "none"]
 
@@ -21,7 +28,10 @@ class ClipDescription(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     summary: str = Field(min_length=1, max_length=300, description="One Italian sentence.")
+    # People outside the house (yard, deck, driveway, street, garage).
     people_count: int = Field(ge=0, le=50)
+    # People seen only inside the house, through windows or glass doors.
+    people_indoor_visible: int = Field(ge=0, le=50)
     vehicles: list[str]
     animals: list[str]
     package: bool
@@ -39,6 +49,16 @@ class ClipDescription(BaseModel):
     def _normalise_tags(cls, value: list[str]) -> list[str]:
         cleaned = [tag.strip().lower() for tag in value if tag.strip()]
         return list(dict.fromkeys(cleaned))
+
+    @model_validator(mode="after")
+    def _activity_matches_subjects(self) -> Self:
+        outside_subjects = self.people_count > 0 or self.vehicles or self.animals or self.package
+        if self.activity == "none" and outside_subjects:
+            raise ValueError(
+                "activity cannot be 'none' when people, vehicles, animals or a package "
+                "are present outside"
+            )
+        return self
 
 
 def description_json_schema() -> dict[str, Any]:
@@ -68,6 +88,7 @@ def parse_description(text: str) -> ClipDescription:
         return ClipDescription.model_validate(data)
     except ValidationError as exc:
         errors = "; ".join(
-            f"{'.'.join(str(p) for p in err['loc'])}: {err['msg']}" for err in exc.errors()
+            f"{'.'.join(str(p) for p in err['loc']) or 'object'}: {err['msg']}"
+            for err in exc.errors()
         )
         raise InvalidDescriptionError(f"schema mismatch: {errors}") from exc

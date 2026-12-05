@@ -8,7 +8,7 @@ The full design, constraints and milestones are in [docs/PROJECT_BRIEF.md](docs/
 
 | Phase | Scope | State |
 |---|---|---|
-| 0a | AI spike: compare local Gemma 4 (LM Studio) vs Gemini on real clips | **Script ready** |
+| 0a | AI spike: local model (LM Studio) vs Gemini on real clips | **First round done, labelled round next** |
 | 0b | USB gadget spike: Pi 4 + splitter + SM2 | Waiting for hardware |
 | 1 | MVP pipeline: gadget, ingest, processor, describer chain, ntfy | Not started |
 | 2 | Viewer PWA, retention | Not started |
@@ -22,17 +22,22 @@ src/blink_describer/
   clips.py           # SM2 clip path parsing (camera, UTC timestamp)
   media.py           # ffprobe, keyframe extraction, audio stripping
   describers/        # Describer protocol, prompt, schema, LM Studio and Gemini backends
-  gadget/ ingest/ sources/ processor/ prefilter/ notifiers/ rules/ ui/   # Phase 1+
+  rules/policy.py    # notification policy (who/what/when triggers a push)
+  gpu_agent.py       # runs on the gaming PC: reports GPU load and running games
+  gpu_guard.py       # asks the agent before every local LLM call
+  evaluation.py      # Phase 0a labels and precision/recall
+  gadget/ ingest/ sources/ processor/ prefilter/ notifiers/ ui/   # Phase 1+
 experiments/
   phase0a_describe.py
-deploy/              # boot snippets, systemd units, scripts (Phase 0b/1)
+deploy/
+  pc_agent/start_gpu_agent.cmd   # starts the GPU agent on Windows
 tests/
 docs/PROJECT_BRIEF.md
 ```
 
 ## Setup
 
-Requirements: Python 3.12+, [uv](https://docs.astral.sh/uv/), `ffmpeg` and `ffprobe` on `PATH`.
+Requirements: Python 3.12+ (uv installs it if missing), [uv](https://docs.astral.sh/uv/), `ffmpeg` and `ffprobe` on `PATH`.
 
 ```bash
 uv sync
@@ -40,41 +45,124 @@ cp config.example.yaml config.yaml
 cp .env.example .env
 ```
 
-Fill `.env` with `LMSTUDIO_API_KEY` and `GEMINI_API_KEY`, then edit `config.yaml`: LM Studio `base_url` and exact model ID, camera names and locations. `config.yaml` and `.env` are git-ignored.
+Fill `.env` (`LMSTUDIO_API_KEY`, `GEMINI_API_KEY`, `GPU_AGENT_TOKEN`) and edit `config.yaml`: LM Studio `base_url` and model ID, camera names and their views. `config.yaml`, `.env`, `gpu_agent_busy.txt` and `labels*.csv` are git-ignored.
+
+Write camera views in Italian (`cameras:` in the config): the model reuses those words, while an English "deck" came back translated as "ponte".
 
 Cloud describers refuse to run until `cloud.paid_tier_confirmed: true`: set it only after checking that the Gemini API key belongs to a billing-enabled project. Free-tier inputs may be used by Google to improve its products, and home footage is personal data.
 
+## Schema and notification policy
+
+Every describer returns the same JSON. People are split in two fields:
+
+- `people_count`: people **outside** the house (yard, deck, driveway, street, garage);
+- `people_indoor_visible`: people seen **only inside**, through windows or glass doors, or standing in an open doorway.
+
+`activity` cannot be `none` when people, vehicles, animals or a package are present outside: such output is rejected and retried once.
+
+`notifications:` in the config decides when a clip triggers a push. Defaults: people outside, vehicles, packages and unusual behaviour notify; animals alone do not; people inside notify only between `indoor_people_from` and `indoor_people_until` (18:00 to 06:00 local time). Phase 0a writes the decision in the `notify` and `notify_reasons` columns.
+
+## GPU guard: no local inference while gaming
+
+Before every call to LM Studio the describer asks a small agent running on the gaming PC. Local inference is skipped (the next describer in the chain, e.g. Gemini, is used instead) when:
+
+- a program listed in `gpu_agent_busy.txt` is running (your games);
+- GPU utilisation is above `max_gpu_util_pct` (default 30%);
+- free VRAM is below `min_free_vram_mb` (default 7000 MB);
+- the agent does not answer (`on_unreachable: deny`).
+
+The agent samples `nvidia-smi` three times and keeps the worst values. It reports only the names of busy-listed programs that are running, never the full process list.
+
+Set it up on the gaming PC, in the repository folder:
+
+1. Put a long random `GPU_AGENT_TOKEN` in `.env` (same value on the Pi later):
+
+   ```bash
+   uv run python -c "import secrets; print(secrets.token_urlsafe(24))"
+   ```
+
+2. Copy `gpu_agent_busy.example.txt` to `gpu_agent_busy.txt` and list your games' executable names (Task Manager > Details). The file is re-read on every request.
+3. Check what the agent sees, idle and while gaming, to calibrate the thresholds:
+
+   ```bash
+   uv run python -m blink_describer.gpu_agent --print
+   ```
+
+4. Start it: double-click `deploy\pc_agent\start_gpu_agent.cmd`. To start it at every login, press Win+R, type `shell:startup` and put a shortcut to that file there.
+5. Allow inbound TCP 8765 in Windows Firewall only from the Pi's IP (same rule as LM Studio's port 1234). When running Phase 0a on the PC itself no firewall rule is needed.
+
+LM Studio keeps a model in VRAM until its idle TTL expires, even while you game. A shorter TTL (e.g. 10 minutes) frees VRAM sooner.
+
 ## Phase 0a
 
-1. Copy ~20 real clips from the SM2 USB stick into a folder. Keep the `blink/YY-MM/YY-MM-DD/` structure if possible: the date comes from the folder name, the time and camera from the file name. Include some false positives (wind, light, shadows).
-2. Check that every backend is reachable and every model ID exists. This validates the LM Studio token, that Gemma is listed, and the `gemini-4-hydrogen` model ID:
+### Sample clips: folder structure
 
-   ```bash
-   uv run python experiments/phase0a_describe.py --check
-   ```
+Copy the clips **with their folders**: the date comes from the folder name, time (UTC) and camera from the file name. Without the folders the run has no timestamps and the evening/night rules cannot be applied.
 
-   LM Studio vision support is not covered by `--check`: run one clip with `--backends lmstudio_pc --limit 1` first. If it fails on images, load the model's `mmproj` (vision projector) file in LM Studio.
-3. Run the comparison:
+The simplest way is to copy the whole `blink` folder from the SM2 USB stick into a sample folder:
 
-   ```bash
-   uv run python experiments/phase0a_describe.py --clips ~/blink-sample --save-keyframes
-   ```
+```
+C:\Users\<you>\blink-sample\
+  blink\
+    26-12\                          YY-MM
+      26-12-04\                     YY-MM-DD
+        00-06-04_Deck_015.mp4       HH-MM-SS_<camera>_<seq>.mp4, time in UTC
+        16-32-51_Deck_034.mp4
+      26-12-05\
+        13-37-33_Garage_028.mp4
+```
 
-   Output: `results/phase0a_<timestamp>.csv` (one row per clip x backend: summary, tags, status, attempts, latency, input/output/thinking tokens, cost) and a per-backend summary table with p50/p90 latency, cost per clip and a monthly projection at 50 clips/day. `--save-keyframes` stores the frames sent to keyframe backends, to judge descriptions by eye.
+Pass the parent folder with `--clips C:\Users\<you>\blink-sample`. Aim for 30 to 50 clips that include real events outside (a person in the yard, a delivery, someone at night), clips with people only inside, and false positives (wind, lights, shadows).
 
-Backends defined in `config.example.yaml`:
+### Labels
+
+Write down what really happens in each clip, once, so every run is scored automatically:
+
+```bash
+uv run python experiments/phase0a_describe.py --clips C:\Users\<you>\blink-sample --init-labels labels.csv
+```
+
+Open `labels.csv` (Excel works) and fill one row per clip. Empty cells mean 0 or no.
+
+| Column | Meaning | Example |
+|---|---|---|
+| `people_outside` | people outside the house | `1` |
+| `people_inside` | people seen only inside, through glass or in the doorway | `1` |
+| `animals` | tags separated by `;` | `dog` |
+| `vehicles` | moving vehicles, separated by `;` | `car` |
+| `package` | parcel delivered or picked up | `yes` |
+| `unusual` | behaviour you would want to check | `no` |
+| `notes` | free text, ignored | `owner lets the dog out` |
+
+### Run
+
+```bash
+uv run python experiments/phase0a_describe.py --check
+uv run python experiments/phase0a_describe.py --clips C:\Users\<you>\blink-sample --labels labels.csv --save-keyframes
+```
+
+Output in `results/`:
+
+- `phase0a_<ts>.csv`: one row per clip x backend with summary, tags, `notify`, latency, tokens, cost;
+- `phase0a_<ts>_metrics.csv`: precision and recall per backend for person outside, person inside, animal, vehicle, package and notify;
+- `phase0a_<ts>_keyframes/`: frames sent to keyframe backends.
+
+Precision: of the clips a model flagged, the share that were right (low = false alarms). Recall: of the real cases, the share it caught (low = missed events). For notifications recall matters most.
+
+With 16 GB of VRAM LM Studio holds one large model at a time: compare local models in separate runs (`--backends lmstudio_pc`), otherwise each clip reloads the models and latencies are meaningless.
+
+Backends in `config.example.yaml`:
 
 | Backend | Model | Input |
 |---|---|---|
-| `lmstudio_pc` | Gemma 4 26B-A4B on LM Studio | keyframes |
+| `lmstudio_pc` | Qwen3.5-9B on LM Studio | 6 keyframes at 768 px |
 | `gemini_flash_lite_video` | `gemini-3.1-flash-lite` | native video, audio stripped |
-| `gemini_flash_lite_frames` | `gemini-3.1-flash-lite` | same keyframes as Gemma |
-| `gemini_hydrogen_video` | `gemini-4-hydrogen` | native video, audio stripped |
-| `gemini_hydrogen_frames` | `gemini-4-hydrogen` | same keyframes as Gemma |
+| `gemini_flash_lite_video_hires` | same, `media_resolution: high` | native video |
+| `gemini_flash_lite_frames` | `gemini-3.1-flash-lite` | same keyframes as the local model |
+| `gemini_hydrogen_video` | `gemini-4-hydrogen`, `thinking_level: low` | native video |
+| `gemini_hydrogen_frames` | `gemini-4-hydrogen`, `thinking_level: low` | same keyframes |
 
-The keyframe variants isolate the model effect from the input-format effect. Run a subset with `--backends lmstudio_pc,gemini_flash_lite_frames`.
-
-Every describer uses the same prompt and JSON schema. Invalid output is retried once. Tags (`vehicles`, `animals`) are English lowercase nouns for consistent filtering. The summary is in Italian.
+Gemini temperature is not sent (Google recommends the default 1.0 for Gemini 3 models). The local model runs at temperature 0 for repeatable comparisons.
 
 ## Development
 
@@ -85,4 +173,4 @@ uv run mypy
 uv run pytest
 ```
 
-Tests use synthetic clips generated with ffmpeg and mocked APIs: no real footage and no network calls.
+Tests use synthetic clips generated with ffmpeg, mocked APIs and a local GPU agent: no real footage and no network calls.

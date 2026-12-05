@@ -20,3 +20,7 @@ __pycache__/
 *.egg-info/
 build/
 dist/
+
+# GPU agent and Phase 0a labels (local to each machine)
+gpu_agent_busy.txt
+labels*.csv

@@ -1,6 +1,6 @@
 # Blink AI Describer: Project Brief
 
-Working name: `blink-describer`. Personal, self-hosted project. Single user (Bruno), single household. Last updated: 2026-11-24.
+Working name: `blink-describer`. Personal, self-hosted project. Single user (Bruno), single household. Last updated: 2026-12-05.
 
 ## 1. Goal
 
@@ -102,7 +102,7 @@ The phone notification is an optional low-latency **hint** that triggers fast po
 4. **notifier** (module, `Notifier` protocol)
    - Default: **ntfy** self-hosted on the Pi 4, reachable via Tailscale. Title = camera + local time, body = description, attachment = thumbnail, click URL = clip page in the UI.
    - Alternative: Pushover.
-   - Rules (YAML): e.g. notify only if `people_count > 0 or vehicles or package or unusual`; quiet hours per camera; merge events from the same camera within 60 s into one notification.
+   - Rules (YAML, `notifications:` in config, implemented in `rules/policy.py`): notify on people outside, vehicles, packages or unusual behaviour; animals alone do not notify; people seen only inside the house notify only in the evening/night window (default 18:00-06:00 local). Still to do: quiet hours per camera; merge events from the same camera within 60 s into one notification.
 
 5. **ui** (PWA served by processor)
    - Timeline by day, filter by camera/tag, video player, description, full-text search (SQLite FTS5). Tailscale only.
@@ -129,6 +129,7 @@ Only if Pi 4 gadget mode does not work with the SM2. `blinkpy` on the Pi 4 with 
 - Bruno's consumer Gemini subscription (Gemini app) does **not** cover API calls: the pipeline needs an AI Studio API key with its own billing.
 - **Paid API tier** for any cloud call in production (see data-use note below). Re-check Google's terms before going live.
 - **Local, free option: `LocalVisionDescriber`** using the **OpenAI-compatible API of LM Studio**, already installed on Bruno's gaming PC (RTX 5080, 16 GB VRAM) with **Gemma 4 26B-A4B** (confirmed). The model itself is multimodal (text + image input, ~550M-parameter vision encoder) and LM Studio lists Gemma 4 with vision support, but some GGUF builds ship the vision projector (`mmproj`) as a separate file: check the vision badge in LM Studio and run a single-image smoke test before anything else. The LM Studio server runs as a headless "Local LLM Service" on port 1234 with "allow network connections" on, "Require Authentication" on (API token stored in `.env` as `LMSTUDIO_API_KEY`, sent as `Authorization: Bearer`), JIT model loading with 60 min idle TTL (first call after idle pays a model-load delay), and a Windows Firewall inbound rule that allows TCP 1234 only from the Pi 4 IP (requires a DHCP reservation for the Pi 4 on the router, otherwise the rule breaks when the lease changes). Verify from the Pi 4 with `curl -H "Authorization: Bearer $LMSTUDIO_API_KEY" http://<pc>:1234/v1/models`; the Pi 4 calls `POST http://<pc>:1234/v1/chat/completions` with 4-8 keyframes as base64 `image_url` parts (extracted by ffmpeg). Keep base URL and model name in config, so the same describer also works with Ollama or any OpenAI-compatible server. Qwen3-VL 8B is an alternative model to test. Zero cost, footage never leaves the house. Limitation: the PC must be on; when it is not reachable, the job either waits in the queue (configurable max delay) or falls back to the cloud describer.
+- **GPU guard (decided 2026-12-05):** the gaming PC must not lag because of the describer. A small agent on the PC (`blink_describer.gpu_agent`, stdlib HTTP, bearer token, firewall restricted to the Pi) reports `nvidia-smi` utilisation and free VRAM (worst of 3 samples) and whether any program from a user-maintained busy list (games) is running. `LocalVisionDescriber.is_available()` asks it before every call and refuses local inference when a listed program runs, utilisation > 30%, free VRAM < 7000 MB, or the agent is unreachable; the chain then falls back to the cloud. Thresholds in config. LM Studio's idle TTL should be short (about 10 min) so a loaded model does not hold VRAM while gaming.
 - **Describer chain** (config): e.g. `[lmstudio_pc, gemini_flash_lite]`, first available wins (health check on `GET /v1/models` with the bearer token and a short timeout; with JIT loading this endpoint lists downloaded models, so a passing health check does not mean the model is already loaded). Phase 0a compares the local Gemma vs Flash-Lite vs Hydrogen on the same clips.
 - **Optional pre-filter on the Pi 4:** a lightweight object detector (e.g. YOLO nano class, CPU) on a few frames per clip. Clips with no person/vehicle/animal get a template description ("no relevant activity") and no LLM call and no notification. Cuts LLM calls and false-positive notifications.
 - Optional cloud provider behind the same `Describer` protocol: Anthropic Claude with keyframes, for comparison.
@@ -139,6 +140,7 @@ Only if Pi 4 gadget mode does not work with the SM2. `blinkpy` on the Pi 4 with 
 {
   "summary": "One sentence, max 20 words, in Italian.",
   "people_count": 0,
+  "people_indoor_visible": 0,
   "vehicles": [],
   "animals": [],
   "package": false,
@@ -148,10 +150,13 @@ Only if Pi 4 gadget mode does not work with the SM2. `blinkpy` on the Pi 4 with 
 }
 ```
 
-- Prompt context: camera name and location (e.g. "front door", "driveway", "backyard"), local time. Describe only what is visible, never identify people, return "no relevant activity" for false positives (wind, light, shadows).
-- Cost estimate (assumptions to verify in Phase 0a: ~300 tokens/s of video at default sampling including the audio track, 30 s clip, ~200 output tokens; the per-second token rates come from older Gemini docs and must be measured on the current models):
-  - Flash-Lite 3.1: ~9k x $0.25/M + 200 x $1.50/M = $0.00225 + $0.0003 = ~$0.0026 per clip, ~$4/month at 50 clips/day.
-  - Hydrogen: ~9k x $1.50/M + 200 x $7.50/M = $0.0135 + $0.0015 = ~$0.015 per clip, ~$23/month at 50 clips/day.
+- `people_count` counts people **outside**; `people_indoor_visible` counts people seen only inside (through glass or standing in a doorway). Phase 0a showed that most extra "detections" of the stronger models were household members inside letting the dog out, which must not notify during the day. `activity` may not be `none` when people, vehicles, animals or a package are outside (validated, retried once).
+- Prompt context: camera name and an Italian description of its view (English "deck" was translated as "ponte"), local time. Describe only what is visible, never identify people, return "no relevant activity" for false positives (wind, light, shadows).
+- Cost, measured in Phase 0a round 1 (2026-12-04/05, 10-13 clips of 5-10 s, audio stripped, default media resolution): video input is ~66 tokens/s plus ~450 tokens of prompt (the original 300 tokens/s assumption was 4-5x too high).
+  - Flash-Lite 3.1 video: ~1,050 input + ~56 output tokens = ~$0.00034 per clip, ~$0.5/month at 50 clips/day.
+  - Flash-Lite 3.1 with 6 keyframes: ~7,150 input tokens (~1,100 per image whatever the width) = ~$0.0019 per clip: on Gemini, keyframes cost more than video.
+  - Hydrogen video: ~1,570 input + ~700 output (mostly thinking) = ~$0.007 per clip, ~$10.5/month; with 6 keyframes ~$0.016 per clip, ~$24/month.
+  - Local Qwen3.5-9B (thinking off, 6 keyframes at 768 px): ~2,600 input tokens, ~1.4 s per clip on the RTX 5080, free.
   - Cost levers: strip the audio track with ffmpeg before upload (Blink clips carry audio, which Gemini bills as input tokens), lower video sampling fps / media resolution in the request, send keyframes instead of video if Phase 0a shows equal quality, trim clips to the first N seconds, skip clips shorter than a threshold, escalation design above. Log real token usage per clip from the API response and expose monthly cost in the UI.
 
 ## 6. Data and storage
@@ -213,7 +218,18 @@ blink-describer/
 
 ## 9. Milestones
 
-**Phase 0a: AI spike (no new hardware needed, start now)**
+**Phase 0a: AI spike (no new hardware needed)**
+
+Round 1 results (2026-12-04/05, 10-13 clips, no labels, no timestamps because clips were copied without folders):
+- Gemma 4 26B-A4B: 2 of 13 outputs invalid (reasoning emitted as text despite `json_schema`, truncated), ~20 s per clip. Dropped.
+- Qwen3.5-9B with thinking disabled in the LM Studio chat template: 100% valid JSON, ~1-1.5 s per clip, catches the main events (dog, car entering the garage), misses people behind glass. Chosen as local primary.
+- Gemini Flash-Lite video: same detections as Qwen, ~2-3 s, ~$0.00034 per clip. Chosen as cloud fallback.
+- Gemini Hydrogen: the only model that sees people behind the glass doors, but those are household members inside; it also called a dog a cat twice. Not worth 20-50x the cost for now.
+- Differences between 4/6 keyframes and 768/1280 px were within run-to-run noise on 10 clips: a labelled set is needed.
+
+Round 2 (next): 30-50 clips copied with their `blink/YY-MM/YY-MM-DD/` folders, hand labels (`--init-labels`, `--labels`), precision/recall per backend including the notify decision; test Flash-Lite at `media_resolution: high` and Hydrogen at `thinking_level: low`.
+
+Original plan:
 1. Safely eject the current USB stick from the Blink app, copy ~20 real clips to a PC, reinsert.
 2. Verify LM Studio is reachable on the LAN (`curl -H "Authorization: Bearer $LMSTUDIO_API_KEY" http://<pc>:1234/v1/models`) and that Gemma 4 26B-A4B accepts images (single-image smoke test, check `mmproj` if it fails).
 3. Confirm `gemini-4-hydrogen` model ID, pricing and video support on Google's official pages.
@@ -258,6 +274,7 @@ notif-control `/hint`, rules engine and de-duplication, daily digest notificatio
 3. Network for the Pi 4 at the SM2 location: Ethernet available or Wi-Fi only?
 4. ntfy vs Pushover.
 5. Is the gaming PC usually on? Decides whether the local describer is primary or occasional.
+6. Does LM Studio honour `chat_template_kwargs.enable_thinking=false` sent in the request (`extra_body`)? If yes, the hand-edited chat template can be reverted.
 
 ## 12. Working conventions for this repo
 

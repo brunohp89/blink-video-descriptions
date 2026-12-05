@@ -24,6 +24,7 @@ from blink_describer.describers.base import (
 )
 from blink_describer.describers.prompt import SYSTEM_PROMPT, keyframe_label, keyframes_intro
 from blink_describer.describers.schema import description_json_schema
+from blink_describer.gpu_guard import GpuGuard
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +42,7 @@ class LocalVisionDescriber(BaseDescriber):
         name: str,
         config: OpenAICompatibleConfig,
         client: OpenAI | None = None,
+        gpu_guard: GpuGuard | None = None,
     ) -> None:
         super().__init__(name=name, model=config.model, input_mode="keyframes")
         self._config = config
@@ -55,13 +57,23 @@ class LocalVisionDescriber(BaseDescriber):
                 max_retries=0,
             )
         self._client = client
+        if gpu_guard is None and config.gpu_guard is not None:
+            gpu_guard = GpuGuard(config.gpu_guard)
+        self._gpu_guard = gpu_guard
 
     def is_available(self) -> bool:
-        """True if the server answers and lists the configured model.
+        """True if the GPU is free for us and the server lists the configured model.
 
-        With LM Studio JIT loading the list contains downloaded models, so a positive
-        answer does not mean the model is already in VRAM: the first call can be slow.
+        The GPU guard (if configured) runs first, so nothing is sent to LM Studio while
+        the PC is gaming. With JIT loading the model list contains downloaded models, so
+        a positive answer does not mean the model is already in VRAM.
         """
+        if self._gpu_guard is not None:
+            verdict = self._gpu_guard.check()
+            if not verdict.allowed:
+                logger.warning("%s skipped: %s", self.name, verdict.reason)
+                return False
+            logger.info("%s: %s", self.name, verdict.reason)
         try:
             page = self._client.with_options(timeout=self._config.health_timeout_s).models.list()
         except openai.OpenAIError as exc:
@@ -112,6 +124,7 @@ class LocalVisionDescriber(BaseDescriber):
                 temperature=self._config.temperature,
                 max_tokens=self._config.max_tokens,
                 response_format=response_format,
+                extra_body=self._config.extra_body,
             )
         except openai.OpenAIError as exc:
             raise DescriberError(f"{type(exc).__name__}: {exc}") from exc

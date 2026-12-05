@@ -8,6 +8,7 @@ import pytest
 
 VALID_JSON = (
     '{"summary": "Un corriere lascia un pacco davanti alla porta.", "people_count": 1, '
+    '"people_indoor_visible": 0, '
     '"vehicles": ["Van"], "animals": [], "package": true, "activity": "delivery", '
     '"unusual": false, "confidence": 0.9}'
 )

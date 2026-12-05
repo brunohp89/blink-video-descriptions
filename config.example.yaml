@@ -3,16 +3,18 @@
 # Local time zone for timestamps (SM2 filenames are in UTC).
 timezone: America/New_York
 
-# Camera name as it appears in SM2 clip filenames -> what the camera points at.
-# Used as prompt context. Names to be confirmed on real clips.
+# Camera name exactly as it appears in SM2 clip filenames -> what the camera sees.
+# Write the view in Italian: the model reuses these words in the summary
+# (an English "deck" ended up translated as "ponte").
 cameras:
-  front: front door
-  driveway: driveway
-  backyard: backyard
+  Deck: terrazza in legno sul retro della casa, con la porta a vetri scorrevole
+  Giardinopanoramico: giardino sul retro con patio in pietra, prato e scala della terrazza
+  Giardinolatocancello: giardino laterale vicino al cancello
+  Garage: garage di casa
 
 media:
-  keyframes: 6               # frames per clip for keyframe-based describers (4-8 suggested)
-  keyframe_max_width: 768    # px, frames are downscaled, never upscaled
+  keyframes: 6               # frames per clip for keyframe-based describers
+  keyframe_max_width: 768    # px; 1280 was slower with no visible gain in Phase 0a
   keyframe_jpeg_quality: 4   # ffmpeg scale, 2 best .. 31 worst
   strip_audio: true          # remove the audio track before sending video to the cloud
 
@@ -21,25 +23,60 @@ cloud:
   # (paid tier) project. Free-tier inputs may be used to improve Google products.
   paid_tier_confirmed: false
 
+# When a clip triggers a push notification (used by the pipeline, and reported in the
+# Phase 0a CSV as the "notify" column).
+notifications:
+  on_people_outside: true
+  on_vehicles: true
+  on_package: true
+  on_unusual: true
+  on_animals: false
+  # People seen inside the house notify only in this window (local time, may wrap
+  # past midnight). Keep the quotes: unquoted 18:00 is read by YAML as a number.
+  indoor_people_from: "18:00"
+  indoor_people_until: "06:00"
+  indoor_people_unknown_time: notify   # notify | skip
+
 describers:
   lmstudio_pc:
     kind: openai_compatible
-    base_url: http://gaming-pc.lan:1234/v1   # LAN host name or IP of the gaming PC
-    model: google/gemma-4-26b-a4b            # exact ID from GET /v1/models
+    base_url: http://10.5.0.2:1234/v1        # gaming PC; http://localhost:1234/v1 on the PC itself
+    model: qwen/qwen3.5-9b                    # exact ID from GET /v1/models
     api_key_env: LMSTUDIO_API_KEY
     timeout_s: 180          # first call after idle includes JIT model load
-    temperature: 0.2
+    temperature: 0.0        # deterministic, comparable runs
     max_tokens: 1024
     structured_output: true
+    # Disable Qwen thinking from the request instead of editing the chat template in
+    # LM Studio. Not verified that LM Studio honours it: test with one clip and check
+    # that output_tokens stays around 60.
+    # extra_body:
+    #   chat_template_kwargs:
+    #     enable_thinking: false
+    # Ask the GPU agent on the PC before every call; skip local inference while gaming.
+    # Start the agent on the PC (see README), or comment this block out.
+    gpu_guard:
+      url: http://10.5.0.2:8765/status
+      token_env: GPU_AGENT_TOKEN
+      min_free_vram_mb: 7000     # model not loaded needs ~7 GB; calibrate with --print
+      max_gpu_util_pct: 30
+      on_unreachable: deny       # deny | allow
 
   gemini_flash_lite_video:
     kind: gemini
     model: gemini-3.1-flash-lite
     input: video
-    # video_fps: 1.0          # optional sampling override (cost lever)
-    # media_resolution: low   # optional: low | medium | high (cost lever)
-    # thinking_level: minimal # optional: minimal | low | medium | high
     price_input_per_mtok: 0.25    # launch post + Vertex pricing, 2026-11-24
+    price_output_per_mtok: 1.50
+    pricing_verified: true
+
+  # Same as above at high media resolution: does it see people behind the glass?
+  gemini_flash_lite_video_hires:
+    kind: gemini
+    model: gemini-3.1-flash-lite
+    input: video
+    media_resolution: high
+    price_input_per_mtok: 0.25
     price_output_per_mtok: 1.50
     pricing_verified: true
 
@@ -51,10 +88,12 @@ describers:
     price_output_per_mtok: 1.50
     pricing_verified: true
 
+  # Thinking tokens were most of Hydrogen's cost: try a lower thinking level.
   gemini_hydrogen_video:
     kind: gemini
-    model: gemini-4-hydrogen      # confirm the exact ID on Google's models page
+    model: gemini-4-hydrogen
     input: video
+    thinking_level: low
     price_input_per_mtok: 1.50    # third-party sources only as of 2026-11-24
     price_output_per_mtok: 7.50
     pricing_verified: false
@@ -63,6 +102,7 @@ describers:
     kind: gemini
     model: gemini-4-hydrogen
     input: keyframes
+    thinking_level: low
     price_input_per_mtok: 1.50
     price_output_per_mtok: 7.50
     pricing_verified: false
@@ -71,6 +111,5 @@ phase0a:
   backends:
     - lmstudio_pc
     - gemini_flash_lite_video
-    - gemini_flash_lite_frames
+    - gemini_flash_lite_video_hires
     - gemini_hydrogen_video
-    - gemini_hydrogen_frames

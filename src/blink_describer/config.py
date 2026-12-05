@@ -6,8 +6,9 @@ Secrets never live in this file: describers reference environment variable names
 
 from __future__ import annotations
 
+from datetime import time
 from pathlib import Path
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import yaml
@@ -32,6 +33,23 @@ class MediaConfig(_StrictModel):
     strip_audio: bool = True
 
 
+class GpuGuardConfig(_StrictModel):
+    """Ask the GPU agent on the gaming PC whether local inference is allowed right now.
+
+    Local inference is skipped (and the cloud fallback used) while a listed game runs,
+    while the GPU is busy, or when free VRAM is below the threshold.
+    """
+
+    url: str  # e.g. http://10.5.0.2:8765/status
+    token_env: str | None = "GPU_AGENT_TOKEN"
+    timeout_s: float = Field(default=3.0, gt=0)
+    gpu_index: int = Field(default=0, ge=0)
+    min_free_vram_mb: int = Field(default=7000, ge=0)
+    max_gpu_util_pct: float = Field(default=30.0, ge=0, le=100)
+    # What to do when the agent does not answer: "deny" protects gaming sessions.
+    on_unreachable: Literal["deny", "allow"] = "deny"
+
+
 class OpenAICompatibleConfig(_StrictModel):
     """LM Studio, Ollama or any server exposing the OpenAI chat completions API."""
 
@@ -41,10 +59,14 @@ class OpenAICompatibleConfig(_StrictModel):
     api_key_env: str | None = "LMSTUDIO_API_KEY"
     timeout_s: float = Field(default=180.0, gt=0)
     health_timeout_s: float = Field(default=5.0, gt=0)
-    temperature: float = Field(default=0.2, ge=0, le=2)
+    temperature: float = Field(default=0.0, ge=0, le=2)
     max_tokens: int = Field(default=1024, ge=64)
     # Send the JSON schema as ``response_format``. Disable for servers that reject it.
     structured_output: bool = True
+    # Extra JSON fields merged into the request body, e.g.
+    # {"chat_template_kwargs": {"enable_thinking": false}} (server support varies).
+    extra_body: dict[str, Any] | None = None
+    gpu_guard: GpuGuardConfig | None = None
 
 
 class GeminiConfig(_StrictModel):
@@ -55,7 +77,9 @@ class GeminiConfig(_StrictModel):
     input: Literal["video", "keyframes"]
     api_key_env: str = "GEMINI_API_KEY"
     timeout_s: float = Field(default=120.0, gt=0)
-    temperature: float = Field(default=0.2, ge=0, le=2)
+    # None = model default. Google recommends 1.0 for Gemini 3 models (lower values
+    # may cause looping), so it is not sent unless set explicitly.
+    temperature: float | None = Field(default=None, ge=0, le=2)
     # Thinking tokens count against this limit on Gemini 3.x models.
     max_output_tokens: int = Field(default=2048, ge=64)
     video_fps: float | None = Field(default=None, gt=0, le=24)
@@ -77,6 +101,22 @@ class CloudConfig(_StrictModel):
     paid_tier_confirmed: bool = False
 
 
+class NotificationPolicyConfig(_StrictModel):
+    """When a described clip triggers a push notification."""
+
+    on_people_outside: bool = True
+    on_vehicles: bool = True
+    on_package: bool = True
+    on_unusual: bool = True
+    on_animals: bool = False
+    # People seen inside the house notify only in this local-time window (evening and
+    # night). The window may wrap past midnight. Quote the values in YAML ("18:00").
+    indoor_people_from: time = time(18, 0)
+    indoor_people_until: time = time(6, 0)
+    # Indoor people on a clip without a timestamp: notify (safe default) or skip.
+    indoor_people_unknown_time: Literal["notify", "skip"] = "notify"
+
+
 class Phase0aConfig(_StrictModel):
     backends: list[str] = Field(min_length=1)
 
@@ -86,6 +126,7 @@ class AppConfig(_StrictModel):
     cameras: dict[str, str] = Field(default_factory=dict)
     media: MediaConfig = Field(default_factory=MediaConfig)
     cloud: CloudConfig = Field(default_factory=CloudConfig)
+    notifications: NotificationPolicyConfig = Field(default_factory=NotificationPolicyConfig)
     describers: dict[str, DescriberConfig] = Field(min_length=1)
     phase0a: Phase0aConfig
 
