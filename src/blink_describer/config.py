@@ -95,7 +95,9 @@ class AppConfig(_StrictModel):
         try:
             ZoneInfo(value)
         except (ZoneInfoNotFoundError, ValueError) as exc:
-            raise ValueError(f"unknown time zone: {value!r}") from exc
+            raise ValueError(
+                f"unknown time zone {value!r} (or no time zone database: install tzdata)"
+            ) from exc
         return value
 
     @model_validator(mode="after")

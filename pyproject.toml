@@ -13,6 +13,7 @@ dependencies = [
     "python-dotenv>=1.1",
     "pydantic>=2.14",
     "pyyaml>=6.0",
+    "tzdata>=2025.2",
 ]
 
 [dependency-groups]
