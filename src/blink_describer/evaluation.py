@@ -3,7 +3,8 @@
 ``labels.csv`` columns (one row per clip; empty cells mean 0 / no):
 
 - ``clip``: path relative to the ``--clips`` folder, with ``/`` separators
-- ``people_outside``, ``people_inside``: counts (people inside = seen through glass)
+- ``people_outside``: people in the area the camera watches (garage interior included)
+- ``people_inside``: people seen only inside the living space, through glass or in a doorway
 - ``animals``, ``vehicles``: tags separated by ``;`` (e.g. ``dog;cat``), empty if none
 - ``package``, ``unusual``: 1/0, yes/no, si/no, x
 - ``notes``: free text, ignored

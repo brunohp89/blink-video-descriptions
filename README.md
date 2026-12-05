@@ -55,8 +55,8 @@ Cloud describers refuse to run until `cloud.paid_tier_confirmed: true`: set it o
 
 Every describer returns the same JSON. People are split in two fields:
 
-- `people_count`: people **outside** the house (yard, deck, driveway, street, garage);
-- `people_indoor_visible`: people seen **only inside**, through windows or glass doors, or standing in an open doorway.
+- `people_count`: people in the **area the camera watches**: yard, deck, driveway, street, and the garage interior for the garage camera, including people inside a vehicle there. These always notify;
+- `people_indoor_visible`: people seen **only inside the living space** of the house, through windows or glass doors, or standing in a doorway without stepping out. These notify only in the evening/night window.
 
 `activity` cannot be `none` when people, vehicles, animals or a package are present outside: such output is rejected and retried once.
 
@@ -126,8 +126,8 @@ Open `labels.csv` (Excel works) and fill one row per clip. Empty cells mean 0 or
 
 | Column | Meaning | Example |
 |---|---|---|
-| `people_outside` | people outside the house | `1` |
-| `people_inside` | people seen only inside, through glass or in the doorway | `1` |
+| `people_outside` | people in the area the camera watches (garage camera: people in the garage or in a car there) | `1` |
+| `people_inside` | people seen only inside the living space, through glass or in a doorway | `1` |
 | `animals` | tags separated by `;` | `dog` |
 | `vehicles` | moving vehicles, separated by `;` | `car` |
 | `package` | parcel delivered or picked up | `yes` |

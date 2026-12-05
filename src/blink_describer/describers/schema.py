@@ -28,9 +28,10 @@ class ClipDescription(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     summary: str = Field(min_length=1, max_length=300, description="One Italian sentence.")
-    # People outside the house (yard, deck, driveway, street, garage).
+    # People in the area the camera watches: yard, deck, driveway, street, and the
+    # garage interior for a garage camera (also people inside vehicles there).
     people_count: int = Field(ge=0, le=50)
-    # People seen only inside the house, through windows or glass doors.
+    # People seen only inside the living space, through windows/glass doors or in a doorway.
     people_indoor_visible: int = Field(ge=0, le=50)
     vehicles: list[str]
     animals: list[str]

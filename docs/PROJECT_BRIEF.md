@@ -150,7 +150,7 @@ Only if Pi 4 gadget mode does not work with the SM2. `blinkpy` on the Pi 4 with 
 }
 ```
 
-- `people_count` counts people **outside**; `people_indoor_visible` counts people seen only inside (through glass or standing in a doorway). Phase 0a showed that most extra "detections" of the stronger models were household members inside letting the dog out, which must not notify during the day. `activity` may not be `none` when people, vehicles, animals or a package are outside (validated, retried once).
+- `people_count` counts people in the **area the camera watches** (yard, deck, driveway, and the garage interior for the garage camera, including people in a vehicle there): they always notify. `people_indoor_visible` counts people seen only inside the living space (through glass or standing in a doorway). Phase 0a showed that most extra "detections" of the stronger models were household members inside letting the dog out, which must not notify during the day. `activity` may not be `none` when people, vehicles, animals or a package are outside (validated, retried once).
 - Prompt context: camera name and an Italian description of its view (English "deck" was translated as "ponte"), local time. Describe only what is visible, never identify people, return "no relevant activity" for false positives (wind, light, shadows).
 - Cost, measured in Phase 0a round 1 (2026-12-04/05, 10-13 clips of 5-10 s, audio stripped, default media resolution): video input is ~66 tokens/s plus ~450 tokens of prompt (the original 300 tokens/s assumption was 4-5x too high).
   - Flash-Lite 3.1 video: ~1,050 input + ~56 output tokens = ~$0.00034 per clip, ~$0.5/month at 50 clips/day.

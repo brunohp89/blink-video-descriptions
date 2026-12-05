@@ -53,3 +53,10 @@ def test_indoor_people_alone_allow_activity_none() -> None:
         '"activity": "none", "unusual": false, "confidence": 0.8}'
     )
     assert parse_description(text).people_indoor_visible == 1
+
+
+def test_prompt_counts_garage_interior_as_watched_area() -> None:
+    from blink_describer.describers.prompt import SYSTEM_PROMPT
+
+    assert "inside of the garage" in SYSTEM_PROMPT
+    assert "inside a vehicle" in SYSTEM_PROMPT

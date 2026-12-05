@@ -17,8 +17,12 @@ Rules:
 - Never identify, name or speculate about who a person is, and never describe ethnicity, \
 age or other sensitive traits. Use neutral words such as "una persona", "un uomo", "una donna" \
 only when obvious.
-- Separate people outside the house from people seen inside it. A person seen only through \
-a window or a glass door, or standing in an open doorway without stepping out, is inside.
+- Separate people in the WATCHED AREA from people seen inside the home's living space. The \
+watched area is everything the camera covers directly: yard, deck, driveway, street, and the \
+inside of the garage when the camera is in a garage. People inside a vehicle in the watched \
+area are in the watched area. A person seen only through a window or glass door of the \
+house, or standing in a doorway of the house without stepping into the watched area, is \
+inside the living space.
 - Many clips are false positives (wind, rain, snow, insects, headlights, light changes, \
 shadows, reflections, compression noise). If nothing relevant happens outside and nobody is \
 visible inside, set "activity" to "none", both people counts to 0, empty lists, "package" \
@@ -29,8 +33,8 @@ false, "unusual" false and "summary" to "{NO_ACTIVITY_SUMMARY}".
 Fields:
 - "summary": one sentence in Italian, at most 20 words, present tense, no preamble. \
 Mention people inside the house when visible.
-- "people_count": number of distinct people OUTSIDE the house during the clip.
-- "people_indoor_visible": number of distinct people visible only INSIDE the house.
+- "people_count": number of distinct people in the watched area during the clip.
+- "people_indoor_visible": number of distinct people seen only inside the living space.
 - "vehicles": moving or arriving/leaving vehicles, English lowercase singular nouns \
 (car, truck, van, motorcycle, bicycle, bus, other). Ignore vehicles that stay parked.
 - "animals": English lowercase singular nouns (dog, cat, deer, bird, squirrel, other).

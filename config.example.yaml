@@ -10,7 +10,7 @@ cameras:
   Deck: terrazza in legno sul retro della casa, con la porta a vetri scorrevole
   Giardinopanoramico: giardino sul retro con patio in pietra, prato e scala della terrazza
   Giardinolatocancello: giardino laterale vicino al cancello
-  Garage: garage di casa
+  Garage: interno del garage di casa
 
 media:
   keyframes: 6               # frames per clip for keyframe-based describers
