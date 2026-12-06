@@ -72,3 +72,16 @@ def test_score_precision_recall() -> None:
     assert check.precision == 0.5 and check.recall == 0.5
     assert result.failed == 1
     assert result.checks["package"].precision is None
+
+
+def test_excel_italian_semicolon_csv(tmp_path: Path) -> None:
+    path = tmp_path / "labels.csv"
+    path.write_text(
+        "clip;people_outside;people_inside;animals;vehicles;package;unusual;notes\n"
+        'blink/26-12/26-12-05/13-37-33_Garage_028.mp4;1;0;;car;FALSO;falso;"auto; garage"\n',
+        encoding="utf-8-sig",
+    )
+    label = load_labels(path)["blink/26-12/26-12-05/13-37-33_Garage_028.mp4"]
+    assert label.people_outside == 1
+    assert label.vehicles == frozenset({"car"})
+    assert not label.package

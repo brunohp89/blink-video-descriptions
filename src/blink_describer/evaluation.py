@@ -6,7 +6,10 @@
 - ``people_outside``: people in the area the camera watches (garage interior included)
 - ``people_inside``: people seen only inside the living space, through glass or in a doorway
 - ``animals``, ``vehicles``: tags separated by ``;`` (e.g. ``dog;cat``), empty if none
-- ``package``, ``unusual``: 1/0, yes/no, si/no, x
+- ``package``, ``unusual``: 1/0, yes/no, si/no, vero/falso, x
+
+Comma- and semicolon-separated files are both accepted (Excel with Italian regional
+settings saves with ``;``).
 - ``notes``: free text, ignored
 """
 
@@ -30,8 +33,9 @@ LABEL_FIELDS = [
 ]
 CHECKS = ["person_outside", "person_inside", "animal", "vehicle", "package", "notify"]
 
-_TRUE = {"1", "y", "yes", "s", "si", "sì", "true", "x"}
-_FALSE = {"", "0", "n", "no", "false"}
+# Includes Excel's Italian booleans (VERO/FALSO).
+_TRUE = {"1", "y", "yes", "s", "si", "sì", "true", "vero", "x"}
+_FALSE = {"", "0", "n", "no", "false", "falso"}
 
 
 class LabelError(ValueError):
@@ -150,7 +154,13 @@ def load_labels(path: Path) -> dict[str, ClipLabel]:
         raise LabelError(f"labels file not found: {path}") from exc
     labels: dict[str, ClipLabel] = {}
     with handle:
-        reader = csv.DictReader(handle)
+        header = handle.readline()
+        handle.seek(0)
+        if header.startswith("\ufeff"):  # BOM left by a second save in another editor
+            handle.read(1)
+        # Excel with Italian regional settings saves CSV with ";" as separator.
+        delimiter = ";" if header.count(";") > header.count(",") else ","
+        reader = csv.DictReader(handle, delimiter=delimiter)
         missing = set(LABEL_FIELDS) - {"notes"} - set(reader.fieldnames or [])
         if missing:
             raise LabelError(f"{path}: missing columns {sorted(missing)}")
