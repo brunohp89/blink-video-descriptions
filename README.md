@@ -112,7 +112,16 @@ C:\Users\<you>\blink-sample\
         13-37-33_Garage_028.mp4
 ```
 
-Pass the parent folder with `--clips C:\Users\<you>\blink-sample`. Aim for 30 to 50 clips that include real events outside (a person in the yard, a delivery, someone at night), clips with people only inside, and false positives (wind, lights, shadows).
+Pass the parent folder with `--clips C:\Users\<you>\blink-sample`.
+
+Clips saved from the Blink app (named like `Deck_2026-11-15T16_01_51.mp4`) can be added to the same tree. The script copies them, never moves them, converting the local time in the name to UTC; a dry run shows the plan first:
+
+```bash
+uv run python experiments/import_app_clips.py --src "G:\Il mio Drive\Blink" --dest C:\Users\<you>\blink-sample --dry-run
+uv run python experiments/import_app_clips.py --src "G:\Il mio Drive\Blink" --dest C:\Users\<you>\blink-sample
+```
+
+Check one clip first: if a clip named 09:57 shows daylight, the app names are in local time (default); if it is dark, add `--names-are-utc`. Aim for 30 to 50 clips that include real events outside (a person in the yard, a delivery, someone at night), clips with people only inside, and false positives (wind, lights, shadows).
 
 ### Labels
 
