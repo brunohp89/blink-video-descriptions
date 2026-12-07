@@ -247,6 +247,11 @@ Round 4 (2026-12-07, same clips and species labels, `household` pet description 
 - Precision down (chain notify 0.94 -> 0.85): on 9 Deck clips without animals the models reported the dog, partly the dog seen inside behind the glass (not counted in the labels) and partly priming from the note ("the dog often goes on the deck"). Prompt fixed: pets seen only inside are not listed, and the household note may only name an animal actually seen.
 - Skunks at night remain unrecognised (0/3 for all models).
 
+Round 5 (2026-12-07, anti-priming prompt, pet note describing looks only):
+- Hydrogen best so far: notify 1.00/0.98, animals 1.00/0.98, species 90% (first skunk recognised), people outside 10/10.
+- Flash-Lite with the pet note still reported the dog on 7 empty Deck clips and called skunks and squirrels "dog": as the chain's middle step its false dogs stop the chain (chain notify precision 0.88).
+- Simulated (Flash-Lite from round 3 without the note): local > Flash-Lite > Hydrogen 0.98/1.00 at ~$3.2/month; PC off 1.00/0.98 at ~$4.4. Decision: `use_household: false` for Flash-Lite, to be confirmed by a new run.
+
 Original plan:
 1. Safely eject the current USB stick from the Blink app, copy ~20 real clips to a PC, reinsert.
 2. Verify LM Studio is reachable on the LAN (`curl -H "Authorization: Bearer $LMSTUDIO_API_KEY" http://<pc>:1234/v1/models`) and that Gemma 4 26B-A4B accepts images (single-image smoke test, check `mmproj` if it fails).

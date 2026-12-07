@@ -47,7 +47,12 @@ class LocalVisionDescriber(BaseDescriber):
         gpu_guard: GpuGuard | None = None,
         http_client: httpx.Client | None = None,
     ) -> None:
-        super().__init__(name=name, model=config.model, input_mode="keyframes")
+        super().__init__(
+            name=name,
+            model=config.model,
+            input_mode="keyframes",
+            use_household=config.use_household,
+        )
         self._config = config
         api_key = os.environ.get(config.api_key_env) if config.api_key_env else None
         self._api_key = api_key

@@ -6,7 +6,7 @@ import logging
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal, Protocol
 
@@ -94,10 +94,15 @@ class BaseDescriber(ABC):
     provider: str
     max_attempts: int = 2
 
-    def __init__(self, name: str, model: str, input_mode: InputMode) -> None:
+    def __init__(
+        self, name: str, model: str, input_mode: InputMode, use_household: bool = True
+    ) -> None:
         self.name = name
         self.model = model
         self.input_mode: InputMode = input_mode
+        # Whether the household pet notes are passed to this model. Flash-Lite started
+        # reporting the household dog on empty clips when given them (Phase 0a round 5).
+        self.use_household = use_household
 
     @abstractmethod
     def is_available(self) -> bool: ...
@@ -111,6 +116,8 @@ class BaseDescriber(ABC):
     def describe(self, request: DescribeRequest) -> DescribeResult:
         if self.input_mode == "keyframes" and not request.keyframes:
             raise ValueError(f"{self.name} needs keyframes but the request has none")
+        if not self.use_household and request.context.household:
+            request = replace(request, context=replace(request.context, household=None))
 
         started = time.perf_counter()
         usage = Usage()

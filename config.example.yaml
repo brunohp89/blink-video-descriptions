@@ -13,11 +13,11 @@ cameras:
   Garage: interno del garage di casa
 
 # Optional: the household's own pets, passed to the models so they name them correctly
-# (Hydrogen called a small sandy terrier "cat" and "coyote" in Phase 0a). Describe looks,
-# not people. Remove the line if not needed.
+# (without it Hydrogen called the dog "cat" and "coyote"). Describe looks only: saying
+# where the pet usually goes made the models report it on empty clips. Models with
+# use_household: false do not receive it.
 household: >-
-  We have one small, sandy/light-brown terrier-type dog that often goes on the deck,
-  the patio and the backyard, usually let out through the glass door.
+  We have one small, sandy/light-brown long-haired dachshund.
 
 media:
   keyframes: 6               # frames per clip for keyframe-based describers
@@ -77,6 +77,8 @@ describers:
     kind: gemini
     model: gemini-3.1-flash-lite
     input: video
+    # With the pet notes Flash-Lite reported the dog on 7 empty clips (round 5).
+    use_household: false
     price_input_per_mtok: 0.25    # launch post + Vertex pricing, 2026-11-24
     price_output_per_mtok: 1.50
     pricing_verified: true

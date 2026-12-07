@@ -70,6 +70,8 @@ class OpenAICompatibleConfig(_StrictModel):
     # {"chat_template_kwargs": {"enable_thinking": false}} (server support varies).
     extra_body: dict[str, Any] | None = None
     gpu_guard: GpuGuardConfig | None = None
+    # Pass the top-level ``household`` pet notes to this model.
+    use_household: bool = True
 
 
 class GeminiConfig(_StrictModel):
@@ -93,6 +95,8 @@ class GeminiConfig(_StrictModel):
     price_input_per_mtok: float = Field(ge=0)
     price_output_per_mtok: float = Field(ge=0)
     pricing_verified: bool = False
+    # Pass the top-level ``household`` pet notes to this model.
+    use_household: bool = True
 
 
 DescriberConfig = Annotated[OpenAICompatibleConfig | GeminiConfig, Field(discriminator="kind")]

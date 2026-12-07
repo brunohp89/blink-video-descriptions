@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from blink_describer.config import load_config
-from blink_describer.describers.base import DescribeRequest, DescribeResult, InputMode
+from blink_describer.describers.base import DescribeRequest, DescribeResult, InputMode, Usage
 from blink_describer.describers.chain import DescriberChain
 from blink_describer.describers.prompt import ClipContext
 from blink_describer.describers.schema import parse_description
@@ -160,3 +160,26 @@ def test_legacy_escalate_flag_is_accepted() -> None:
         PipelineConfig.model_validate({"chain": ["a"], "escalate_when_quiet": False}).escalate_when
         == "never"
     )
+
+
+def test_use_household_false_strips_the_notes() -> None:
+    from dataclasses import replace
+
+    from blink_describer.describers.base import BaseDescriber, RawResponse
+
+    seen: list[str | None] = []
+
+    class Recorder(BaseDescriber):
+        provider = "fake"
+
+        def is_available(self) -> bool:
+            return True
+
+        def _call(self, request: DescribeRequest) -> RawResponse:
+            seen.append(request.context.household)
+            return RawResponse(text=VALID_JSON, usage=Usage())
+
+    request = replace(REQUEST, context=replace(REQUEST.context, household="A dachshund."))
+    Recorder("with", "m", "keyframes").describe(request)
+    Recorder("without", "m", "keyframes", use_household=False).describe(request)
+    assert seen == ["A dachshund.", None]

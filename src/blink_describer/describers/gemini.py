@@ -56,7 +56,12 @@ class GeminiDescriber(BaseDescriber):
         strip_audio_track: bool = True,
         client: genai.Client | None = None,
     ) -> None:
-        super().__init__(name=name, model=config.model, input_mode=config.input)
+        super().__init__(
+            name=name,
+            model=config.model,
+            input_mode=config.input,
+            use_household=config.use_household,
+        )
         self._config = config
         self._strip_audio = strip_audio_track
         if client is None:
