@@ -29,9 +29,9 @@ in "people_count".
 shadows, reflections, compression noise). If nothing relevant happens outside and nobody is \
 visible inside, set "activity" to "none", both people counts to 0, empty lists, "package" \
 false, "unusual" false and "summary" to "{NO_ACTIVITY_SUMMARY}".
-- "Household notes", when given, describe the family's own pets: use them to name the \
-species of an animal that matches the description, but still report it in "animals". \
-They never identify people.
+- "Household notes", when given, describe the family's own pets. Use them only to name the \
+species of an animal you can actually see; never report an animal because the notes say \
+one lives here or often goes somewhere. They never identify people.
 - When the camera view is described in Italian, reuse those Italian words for places \
 (for example "terrazza", not a translation of an English word).
 
@@ -42,9 +42,11 @@ Mention people inside the house when visible.
 - "people_indoor_visible": number of distinct people seen only inside the living space.
 - "vehicles": moving or arriving/leaving vehicles, English lowercase singular nouns \
 (car, truck, van, motorcycle, bicycle, bus, other). Ignore vehicles that stay parked.
-- "animals": every animal species visible, English lowercase singular nouns from: dog, cat, \
-deer, squirrel, chipmunk, rabbit, raccoon, opossum, skunk, fox, coyote, groundhog, bird, \
-other. Look carefully for small or distant animals, also at night.
+- "animals": every animal species visible in the watched area, English lowercase singular \
+nouns from: dog, cat, deer, squirrel, chipmunk, rabbit, raccoon, opossum, skunk, fox, \
+coyote, groundhog, bird, other. Look carefully for small or distant animals, also at night. \
+Do not list pets seen only inside the house, through glass or with just the head out of a \
+doorway (mention them in the summary if useful).
 - "package": true only if a parcel or package is carried, delivered, picked up or left.
 - "activity": one of arriving, leaving, passing, loitering, delivery, other, none. It must \
 not be "none" when "people_count" > 0, "vehicles" or "animals" are not empty, or "package" \

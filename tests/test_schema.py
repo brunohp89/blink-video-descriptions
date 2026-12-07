@@ -75,3 +75,10 @@ def test_activity_none_with_subjects_becomes_other() -> None:
 def test_tag_aliases() -> None:
     text = VALID_JSON.replace('"vehicles": ["Van"]', '"vehicles": ["furgone", "Macchina"]')
     assert parse_description(text).vehicles == ["van", "car"]
+
+
+def test_prompt_guards_against_household_priming() -> None:
+    from blink_describer.describers.prompt import SYSTEM_PROMPT
+
+    assert "never report an animal because the notes say" in SYSTEM_PROMPT
+    assert "Do not list pets seen only inside the house" in SYSTEM_PROMPT

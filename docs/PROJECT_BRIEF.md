@@ -242,6 +242,11 @@ Round 3 (2026-12-06, same 70 clips, new prompt rules, vehicles relabelled):
 - Species still unreliable: the household terrier was called cat and coyote by Hydrogen and cat by Flash-Lite. Added `household:` pet description to the prompt; species labels needed to measure it.
 - Gemini runs at temperature 1.0: differences of 1-3 clips between rounds are within run-to-run noise.
 
+Round 4 (2026-12-07, same clips and species labels, `household` pet description added):
+- Species accuracy up: Hydrogen 69% -> 93%, Qwen 70% -> 82%, Flash-Lite 74% -> 79%; chain notify recall 1.00 with the PC on and off.
+- Precision down (chain notify 0.94 -> 0.85): on 9 Deck clips without animals the models reported the dog, partly the dog seen inside behind the glass (not counted in the labels) and partly priming from the note ("the dog often goes on the deck"). Prompt fixed: pets seen only inside are not listed, and the household note may only name an animal actually seen.
+- Skunks at night remain unrecognised (0/3 for all models).
+
 Original plan:
 1. Safely eject the current USB stick from the Blink app, copy ~20 real clips to a PC, reinsert.
 2. Verify LM Studio is reachable on the LAN (`curl -H "Authorization: Bearer $LMSTUDIO_API_KEY" http://<pc>:1234/v1/models`) and that Gemma 4 26B-A4B accepts images (single-image smoke test, check `mmproj` if it fails).
