@@ -3,7 +3,7 @@ name = "blink-describer"
 version = "0.1.0"
 description = "Self-hosted pipeline that grabs Blink Local Storage clips over a USB gadget, describes them with a multimodal LLM and pushes notifications."
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.12,<3.14"
 license = { text = "Proprietary" }
 authors = [{ name = "Bruno Pinto" }]
 dependencies = [
