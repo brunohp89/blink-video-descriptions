@@ -252,6 +252,17 @@ Round 5 (2026-12-07, anti-priming prompt, pet note describing looks only):
 - Flash-Lite with the pet note still reported the dog on 7 empty Deck clips and called skunks and squirrels "dog": as the chain's middle step its false dogs stop the chain (chain notify precision 0.88).
 - Simulated (Flash-Lite from round 3 without the note): local > Flash-Lite > Hydrogen 0.98/1.00 at ~$3.2/month; PC off 1.00/0.98 at ~$4.4. Decision: `use_household: false` for Flash-Lite, to be confirmed by a new run.
 
+Round 6 (2026-12-07, Flash-Lite without the pet note), final:
+- Chain local > Flash-Lite > Hydrogen: notify precision/recall 0.98/0.98, species 82%, ~$3.2/month, 29/70 clips sent to the cloud.
+- PC off (Flash-Lite > Hydrogen): 1.00/0.96, species 74%, ~$4.4/month.
+- Remaining errors: the dog's head out of the door (Qwen, unwanted notification), two animals no model saw in any round (17-06-52 dog, 15-46-48 squirrel), skunks at night still mostly misnamed.
+
+**Phase 0a closed (2026-12-07).** Decisions:
+- Local primary Qwen3.5-9B in LM Studio (thinking disabled in the chat template, 6 keyframes at 768 px), skipped when the gaming PC is off or busy (GPU agent).
+- Cloud: Gemini 3.1 Flash-Lite with native video (no pet note), escalating to Gemini 4 Hydrogen (thinking low, with pet note) whenever the answer would not notify.
+- Known limits accepted: 70 clips from one week, mostly one camera and one dog; Gemini runs at temperature 1.0 so results vary by 1-3 clips between runs; species ~75-85%.
+- Still to verify before production: Hydrogen model ID and pricing on Google's official pages (only third-party sources so far).
+
 Original plan:
 1. Safely eject the current USB stick from the Blink app, copy ~20 real clips to a PC, reinsert.
 2. Verify LM Studio is reachable on the LAN (`curl -H "Authorization: Bearer $LMSTUDIO_API_KEY" http://<pc>:1234/v1/models`) and that Gemma 4 26B-A4B accepts images (single-image smoke test, check `mmproj` if it fails).

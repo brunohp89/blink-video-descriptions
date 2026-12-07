@@ -8,7 +8,7 @@ The full design, constraints and milestones are in [docs/PROJECT_BRIEF.md](docs/
 
 | Phase | Scope | State |
 |---|---|---|
-| 0a | AI spike: local model (LM Studio) vs Gemini on real clips | **First round done, labelled round next** |
+| 0a | AI spike: local model (LM Studio) vs Gemini on real clips | **Done** (2026-12-07): chain Qwen3.5-9B > Flash-Lite > Hydrogen |
 | 0b | USB gadget spike: Pi 4 + splitter + SM2 | Waiting for hardware |
 | 1 | MVP pipeline: gadget, ingest, processor, describer chain, ntfy | Not started |
 | 2 | Viewer PWA, retention | Not started |
