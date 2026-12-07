@@ -87,10 +87,14 @@ class DescriberChain:
                 return "quiet" if is_quiet(description) else "no-notify"
         return None
 
-    def describe(self, request: DescribeRequest) -> ChainResult:
+    def describe(self, request: DescribeRequest, allow_cloud: bool = True) -> ChainResult:
+        """Run the chain. ``allow_cloud=False`` (throttled clip) skips paid describers."""
         steps: list[ChainStep] = []
         final: DescribeResult | None = None
         for describer in self._describers:
+            if not allow_cloud and not describer.local:
+                steps.append(ChainStep(describer.name, None, "throttled"))
+                continue
             if not describer.is_available():
                 steps.append(ChainStep(describer.name, None, "unavailable"))
                 continue

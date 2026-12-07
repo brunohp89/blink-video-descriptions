@@ -270,7 +270,13 @@ Original plan:
 4. `experiments/phase0a_describe.py`: run the same clips through (a) local Gemma 4 via LM Studio with keyframes, (b) `gemini-3.1-flash-lite` with native video, (c) `gemini-4-hydrogen` with native video, (d) both Gemini models with the **same keyframes** given to Gemma, with the prompt above. Variant (d) separates the model effect from the input-format effect (video vs keyframes) and tells whether keyframes are good enough for the cheaper cloud path. Audio stripped before upload. Output a CSV with summary, tags, latency, token usage (from the API response), cost per backend. Paid API key (a few cents for 20 clips).
 5. Judge Italian quality, false-positive handling, latency. Confirm local as primary and pick the cloud fallback model and input format.
 
-**Phase 0b: Gadget spike (when the splitter arrives)**
+**Phase 0b: Gadget spike (started 2026-12-07, splitter available)**
+
+Step-by-step procedure, safety checks and go/no-go criteria: `docs/PHASE0B.md`. Tools: `python -m blink_describer.gadget` (create-image/up/down/status), `python -m blink_describer.ingest.watch` (read-only monitor: clip appearance, stability, delays, CSV), `deploy/systemd/blink-gadget.service`.
+
+Throttle (decided 2026-12-07): per camera, a window opens at the first clip and lasts `window_s` (default 600 s); only the first `max_clips` (default 3, Deck 2) are sent to paid describers, the rest are archived and can still use the free local model. Implemented in `rules/throttle.py`, enforced by `DescriberChain.describe(allow_cloud=False)`; wiring into the processor is Phase 1.
+
+Original 0b plan:
 1. Prepare the Pi 4: OS update, SSD mounted, `dwc2` overlay, gadget script.
 2. Wire splitter, connect to SM2. Check: SM2 enumerates the drive, Blink app offers to format it, clips appear in the image, Blink app can still play local clips.
 3. Measure latency: motion -> Blink phone notification -> clip stable in the image.

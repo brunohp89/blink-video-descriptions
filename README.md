@@ -9,7 +9,7 @@ The full design, constraints and milestones are in [docs/PROJECT_BRIEF.md](docs/
 | Phase | Scope | State |
 |---|---|---|
 | 0a | AI spike: local model (LM Studio) vs Gemini on real clips | **Done** (2026-12-07): chain Qwen3.5-9B > Flash-Lite > Hydrogen |
-| 0b | USB gadget spike: Pi 4 + splitter + SM2 | Waiting for hardware |
+| 0b | USB gadget spike: Pi 4 + splitter + SM2 | **In progress**: procedure in [docs/PHASE0B.md](docs/PHASE0B.md) |
 | 1 | MVP pipeline: gadget, ingest, processor, describer chain, ntfy | Not started |
 | 2 | Viewer PWA, retention | Not started |
 | 3 | `/hint` from notif-control, rules, digest, NL search | Not started |
@@ -23,10 +23,13 @@ src/blink_describer/
   media.py           # ffprobe, keyframe extraction, audio stripping
   describers/        # Describer protocol, prompt, schema, LM Studio and Gemini backends
   rules/policy.py    # notification policy (who/what/when triggers a push)
+  gadget/            # USB mass-storage gadget (configfs): create-image, up, down, status
+  ingest/            # read-only image access; watch.py = Phase 0b clip monitor
+  rules/throttle.py  # per-camera burst limit for paid analysis
   gpu_agent.py       # runs on the gaming PC: reports GPU load and running games
   gpu_guard.py       # asks the agent before every local LLM call
   evaluation.py      # Phase 0a labels and precision/recall
-  gadget/ ingest/ sources/ processor/ prefilter/ notifiers/ ui/   # Phase 1+
+  sources/ processor/ prefilter/ notifiers/ ui/   # Phase 1+
 experiments/
   phase0a_describe.py
 deploy/
@@ -69,6 +72,10 @@ Every describer returns the same JSON. People are split in two fields:
 In Phase 0a (70 labelled clips, two rounds) this caught 98-100% of the clips that should notify with the PC on (about $3.2-3.5 a month, 28-35 of 70 clips sent to the cloud) and 96-98% with the PC off ($4.2-4.3 a month). `quiet` was cheaper but missed both tampering clips: the cheaper model reported "a person inside", which is not quiet, so Hydrogen was never asked.
 
 `household:` in the config describes the family's own pets to the models; without it Hydrogen called a small terrier "cat" and "coyote".
+
+## Throttle: bursts of clips
+
+`throttle:` limits paid analysis when a camera fires many times in a row (someone working outside). Per camera, a window opens at the first clip and lasts `window_s` seconds: the first `max_clips` clips are analysed, the following ones are throttled; the next clip after the window opens a new one. Throttled clips are never dropped (they are archived), and with `applies_to: cloud` they can still be described by the free local model when the gaming PC is available. Defaults: 10 minutes and 3 clips, 2 for the Deck. On the 70 Phase 0a clips this skipped 9 clips, none with people outside, tampering or wildlife.
 
 ## GPU guard: no local inference while gaming
 

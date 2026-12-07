@@ -131,6 +131,21 @@ pipeline:
     - gemini_hydrogen_video
   escalate_when: no_notify   # no_notify | quiet | never
 
+# Per-camera burst limit for paid analysis. A window opens at a camera's first clip and
+# lasts window_s seconds: the first max_clips clips are analysed, the rest are throttled
+# (archived, never dropped). The next clip after the window opens a new one.
+# applies_to: cloud -> throttled clips can still use the free local model when the PC
+# is available; all -> throttled clips get no description.
+throttle:
+  enabled: true
+  window_s: 600
+  max_clips: 3
+  applies_to: cloud
+  per_camera:
+    Deck:            # busiest camera: owners going in and out with the dog
+      window_s: 600
+      max_clips: 2
+
 phase0a:
   backends:
     - lmstudio_pc

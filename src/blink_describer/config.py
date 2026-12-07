@@ -124,6 +124,27 @@ class NotificationPolicyConfig(_StrictModel):
     indoor_people_unknown_time: Literal["notify", "skip"] = "notify"
 
 
+class ThrottleLimits(_StrictModel):
+    window_s: int = Field(default=600, ge=1)
+    max_clips: int = Field(default=3, ge=1)
+
+
+class ThrottleConfig(_StrictModel):
+    """Per-camera burst limit for paid analysis (see ``rules/throttle.py``)."""
+
+    enabled: bool = True
+    window_s: int = Field(default=600, ge=1)
+    max_clips: int = Field(default=3, ge=1)
+    # cloud: throttled clips may still use the free local model; all: no description.
+    applies_to: Literal["cloud", "all"] = "cloud"
+    per_camera: dict[str, ThrottleLimits] = Field(default_factory=dict)
+
+    def limits_for(self, camera: str) -> ThrottleLimits:
+        return self.per_camera.get(camera) or ThrottleLimits(
+            window_s=self.window_s, max_clips=self.max_clips
+        )
+
+
 class PipelineConfig(_StrictModel):
     """Describers tried in order for each clip (see ``describers/chain.py``)."""
 
@@ -159,6 +180,7 @@ class AppConfig(_StrictModel):
     cloud: CloudConfig = Field(default_factory=CloudConfig)
     notifications: NotificationPolicyConfig = Field(default_factory=NotificationPolicyConfig)
     pipeline: PipelineConfig | None = None
+    throttle: ThrottleConfig = Field(default_factory=ThrottleConfig)
     describers: dict[str, DescriberConfig] = Field(min_length=1)
     phase0a: Phase0aConfig
 

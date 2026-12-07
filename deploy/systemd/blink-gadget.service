@@ -1,0 +1,15 @@
+[Unit]
+Description=Blink USB mass-storage gadget (backing image on the SSD)
+# Never start without the SSD: the image lives there.
+RequiresMountsFor=/mnt/ssd
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/blink-describer
+ExecStart=/opt/blink-describer/.venv/bin/python -m blink_describer.gadget up
+ExecStop=/opt/blink-describer/.venv/bin/python -m blink_describer.gadget down
+
+[Install]
+WantedBy=multi-user.target

@@ -38,6 +38,7 @@ class LocalVisionDescriber(BaseDescriber):
     """Sends evenly spaced keyframes as base64 ``image_url`` parts. Always free of charge."""
 
     provider = "openai_compatible"
+    local = True
 
     def __init__(
         self,

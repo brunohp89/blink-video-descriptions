@@ -36,6 +36,7 @@ class FakeDescriber:
     provider: str = "fake"
     model: str = "fake"
     input_mode: InputMode = "keyframes"
+    local: bool = False
     calls: list[int] = field(default_factory=list)
 
     def is_available(self) -> bool:

@@ -1,0 +1,4 @@
+# Append to /boot/firmware/config.txt, under the [all] section.
+# Puts the Pi 4 USB-C port in USB device (peripheral) mode, required for the
+# mass-storage gadget. The USB-A ports (SSD) keep working as host ports.
+dtoverlay=dwc2,dr_mode=peripheral

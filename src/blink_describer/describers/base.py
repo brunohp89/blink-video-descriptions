@@ -78,6 +78,7 @@ class Describer(Protocol):
     provider: str
     model: str
     input_mode: InputMode
+    local: bool  # runs on own hardware, free of charge
 
     def is_available(self) -> bool: ...
 
@@ -92,6 +93,7 @@ class BaseDescriber(ABC):
     """
 
     provider: str
+    local: bool = False
     max_attempts: int = 2
 
     def __init__(
