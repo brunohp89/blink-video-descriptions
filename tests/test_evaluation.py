@@ -85,3 +85,18 @@ def test_excel_italian_semicolon_csv(tmp_path: Path) -> None:
     assert label.people_outside == 1
     assert label.vehicles == frozenset({"car"})
     assert not label.package
+
+
+def test_zero_and_no_mean_no_tags(tmp_path: Path) -> None:
+    path = tmp_path / "labels.csv"
+    path.write_text(
+        "clip,people_outside,people_inside,animals,vehicles,package,unusual,notes\n"
+        "a.mp4,0,0,0,no,0,0,\n"
+        "b.mp4,0,0,Dog; squirrel,-,0,0,\n",
+        encoding="utf-8",
+    )
+    labels = load_labels(path)
+    assert labels["a.mp4"].animals == frozenset()
+    assert labels["a.mp4"].vehicles == frozenset()
+    assert labels["b.mp4"].animals == frozenset({"dog", "squirrel"})
+    assert labels["b.mp4"].vehicles == frozenset()

@@ -42,12 +42,11 @@ from blink_describer.describers.base import (
 from blink_describer.describers.factory import build_describer
 from blink_describer.describers.prompt import ClipContext
 from blink_describer.evaluation import (
-    CHECKS,
-    BackendScore,
     ClipLabel,
     LabelError,
     Observation,
     find_label,
+    format_metrics,
     load_labels,
     score,
     write_label_template,
@@ -340,28 +339,6 @@ def _expected(
     )
 
 
-def _fmt_ratio(value: float | None) -> str:
-    return "  -" if value is None else f"{value:.2f}"
-
-
-def _print_metrics(scores: dict[str, BackendScore], labelled_clips: int) -> None:
-    print(f"\nAccuracy vs labels ({labelled_clips} labelled clips), precision/recall per check:")
-    header = f"{'backend':<28} {'failed':>6} " + " ".join(f"{c:>15}" for c in CHECKS)
-    print(header)
-    print("-" * len(header))
-    for backend, result in scores.items():
-        pairs = [
-            f"{_fmt_ratio(result.checks[c].precision)}/{_fmt_ratio(result.checks[c].recall)}"
-            for c in CHECKS
-        ]
-        cells = " ".join(f"{pair:>15}" for pair in pairs)
-        print(f"{backend:<28} {result.failed:>6} {cells}")
-    print(
-        "precision = of the clips the model flagged, share that were right; "
-        "recall = of the real cases, share the model caught. '-' = no cases."
-    )
-
-
 def run(argv: Sequence[str] | None = None) -> int:
     args = _parse_args(argv)
     logging.basicConfig(
@@ -468,7 +445,7 @@ def run(argv: Sequence[str] | None = None) -> int:
     if labels is not None:
         if scored:
             scores = score(scored)
-            _print_metrics(scores, labelled_clips)
+            print("\n" + format_metrics(scores, labelled_clips))
             metrics_path = out_path.with_name(f"{out_path.stem}_metrics.csv")
             write_metrics_csv(metrics_path, scores)
             print(f"Metrics CSV: {metrics_path}")

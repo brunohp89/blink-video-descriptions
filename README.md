@@ -137,7 +137,7 @@ Open `labels.csv` (Excel works) and fill one row per clip. Empty cells mean 0 or
 |---|---|---|
 | `people_outside` | people in the area the camera watches (garage camera: people in the garage or in a car there) | `1` |
 | `people_inside` | people seen only inside the living space, through glass or in a doorway | `1` |
-| `animals` | tags separated by `;` | `dog` |
+| `animals` | tags separated by `;`, empty or `0` if none | `dog` |
 | `vehicles` | moving vehicles, separated by `;` | `car` |
 | `package` | parcel delivered or picked up | `yes` |
 | `unusual` | behaviour you would want to check | `no` |
@@ -155,6 +155,14 @@ Output in `results/`:
 - `phase0a_<ts>.csv`: one row per clip x backend with summary, tags, `notify`, latency, tokens, cost;
 - `phase0a_<ts>_metrics.csv`: precision and recall per backend for person outside, person inside, animal, vehicle, package and notify;
 - `phase0a_<ts>_keyframes/`: frames sent to keyframe backends.
+
+To score an existing results CSV again (after fixing labels or changing `notifications:`), without calling any model:
+
+```bash
+uv run python experiments/rescore.py --results results/phase0a_<ts>.csv --labels labels.csv
+```
+
+It also reports how often the animal species match the labels.
 
 Precision: of the clips a model flagged, the share that were right (low = false alarms). Recall: of the real cases, the share it caught (low = missed events). For notifications recall matters most.
 

@@ -5,7 +5,7 @@
 - ``clip``: path relative to the ``--clips`` folder, with ``/`` separators
 - ``people_outside``: people in the area the camera watches (garage interior included)
 - ``people_inside``: people seen only inside the living space, through glass or in a doorway
-- ``animals``, ``vehicles``: tags separated by ``;`` (e.g. ``dog;cat``), empty if none
+- ``animals``, ``vehicles``: tags separated by ``;`` (e.g. ``dog;cat``); empty, 0 or no if none
 - ``package``, ``unusual``: 1/0, yes/no, si/no, vero/falso, x
 
 Comma- and semicolon-separated files are both accepted (Excel with Italian regional
@@ -126,9 +126,15 @@ def _parse_count(value: str, where: str) -> int:
     return count
 
 
+# Cells meaning "none" in a tag column (people often write 0 or no instead of leaving
+# the cell empty).
+_NO_TAGS = _FALSE | {"none", "nessuno", "nessuna", "-", "n/a", "[]"}
+
+
 def _parse_tags(value: str) -> frozenset[str]:
     parts = value.replace(",", ";").split(";")
-    return frozenset(p.strip().lower() for p in parts if p.strip())
+    tags = {p.strip().lower() for p in parts}
+    return frozenset(tag for tag in tags if tag not in _NO_TAGS)
 
 
 def normalise_clip_key(clip: str) -> str:
@@ -223,3 +229,29 @@ def write_metrics_csv(path: Path, scores: Mapping[str, BackendScore]) -> None:
                         "" if c.recall is None else f"{c.recall:.3f}",
                     ]
                 )
+
+
+def _fmt_ratio(value: float | None) -> str:
+    return "  -" if value is None else f"{value:.2f}"
+
+
+def format_metrics(scores: Mapping[str, BackendScore], labelled_clips: int) -> str:
+    """Plain-text table of precision/recall per backend and check."""
+    header = f"{'backend':<30} {'failed':>6} " + " ".join(f"{c:>15}" for c in CHECKS)
+    lines = [
+        f"Accuracy vs labels ({labelled_clips} labelled clips), precision/recall per check:",
+        header,
+        "-" * len(header),
+    ]
+    for backend, result in scores.items():
+        pairs = [
+            f"{_fmt_ratio(result.checks[c].precision)}/{_fmt_ratio(result.checks[c].recall)}"
+            for c in CHECKS
+        ]
+        cells = " ".join(f"{pair:>15}" for pair in pairs)
+        lines.append(f"{backend:<30} {result.failed:>6} {cells}")
+    lines.append(
+        "precision = of the clips the model flagged, share that were right; "
+        "recall = of the real cases, share the model caught. '-' = no cases."
+    )
+    return "\n".join(lines)
