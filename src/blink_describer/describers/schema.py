@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Literal, Self
+from typing import Any, Literal
 
 from pydantic import (
     BaseModel,
@@ -18,6 +18,36 @@ from pydantic import (
 Activity = Literal["arriving", "leaving", "passing", "loitering", "delivery", "other", "none"]
 
 NO_ACTIVITY_SUMMARY = "Nessuna attività rilevante."
+
+# Italian (and a few loose) names models sometimes return instead of the English tags.
+TAG_ALIASES = {
+    "cane": "dog",
+    "gatto": "cat",
+    "cervo": "deer",
+    "capriolo": "deer",
+    "scoiattolo": "squirrel",
+    "tamia": "chipmunk",
+    "coniglio": "rabbit",
+    "procione": "raccoon",
+    "opossum": "opossum",
+    "puzzola": "skunk",
+    "moffetta": "skunk",
+    "volpe": "fox",
+    "marmotta": "groundhog",
+    "woodchuck": "groundhog",
+    "uccello": "bird",
+    "altro": "other",
+    "auto": "car",
+    "automobile": "car",
+    "macchina": "car",
+    "camion": "truck",
+    "furgone": "van",
+    "moto": "motorcycle",
+    "motocicletta": "motorcycle",
+    "bici": "bicycle",
+    "bicicletta": "bicycle",
+    "autobus": "bus",
+}
 
 
 class InvalidDescriptionError(ValueError):
@@ -49,17 +79,29 @@ class ClipDescription(BaseModel):
     @classmethod
     def _normalise_tags(cls, value: list[str]) -> list[str]:
         cleaned = [tag.strip().lower() for tag in value if tag.strip()]
-        return list(dict.fromkeys(cleaned))
+        return list(dict.fromkeys(TAG_ALIASES.get(tag, tag) for tag in cleaned))
 
-    @model_validator(mode="after")
-    def _activity_matches_subjects(self) -> Self:
-        outside_subjects = self.people_count > 0 or self.vehicles or self.animals or self.package
-        if self.activity == "none" and outside_subjects:
-            raise ValueError(
-                "activity cannot be 'none' when people, vehicles, animals or a package "
-                "are present outside"
-            )
-        return self
+    @model_validator(mode="before")
+    @classmethod
+    def _activity_matches_subjects(cls, data: object) -> object:
+        """Turn activity "none" into "other" when something is present in the watched area.
+
+        Models (Qwen in Phase 0a, 6% of clips) sometimes report a dog on the deck with
+        activity "none". The detections matter more than this label, so the label is
+        corrected instead of rejecting the whole answer.
+        """
+        if not isinstance(data, dict) or data.get("activity") != "none":
+            return data
+        people = data.get("people_count")
+        subjects = (
+            (isinstance(people, int) and people > 0)
+            or bool(data.get("vehicles"))
+            or bool(data.get("animals"))
+            or data.get("package") is True
+        )
+        if subjects:
+            return {**data, "activity": "other"}
+        return data
 
 
 def description_json_schema() -> dict[str, Any]:

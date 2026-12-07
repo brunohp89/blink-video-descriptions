@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from blink_describer.config import AppConfig, GeminiConfig, OpenAICompatibleConfig
 from blink_describer.describers.base import BaseDescriber, DescriberError
+from blink_describer.describers.chain import DescriberChain
 
 
 class CloudNotAllowedError(DescriberError):
@@ -27,3 +28,11 @@ def build_describer(name: str, config: AppConfig) -> BaseDescriber:
 
         return GeminiDescriber(name, describer_config, strip_audio_track=config.media.strip_audio)
     raise DescriberError(f"unsupported describer kind for {name}")  # pragma: no cover
+
+
+def build_chain(config: AppConfig) -> DescriberChain:
+    """The production describer chain from ``pipeline.chain``."""
+    if config.pipeline is None:
+        raise DescriberError("no pipeline.chain in the configuration")
+    describers = [build_describer(name, config) for name in config.pipeline.chain]
+    return DescriberChain(describers, escalate_when_quiet=config.pipeline.escalate_when_quiet)

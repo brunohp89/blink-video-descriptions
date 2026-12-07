@@ -120,6 +120,14 @@ class NotificationPolicyConfig(_StrictModel):
     indoor_people_unknown_time: Literal["notify", "skip"] = "notify"
 
 
+class PipelineConfig(_StrictModel):
+    """Describers tried in order for each clip (see ``describers/chain.py``)."""
+
+    chain: list[str] = Field(min_length=1)
+    # Pass a clip on to the next describer when the current one sees nothing.
+    escalate_when_quiet: bool = True
+
+
 class Phase0aConfig(_StrictModel):
     backends: list[str] = Field(min_length=1)
 
@@ -130,6 +138,7 @@ class AppConfig(_StrictModel):
     media: MediaConfig = Field(default_factory=MediaConfig)
     cloud: CloudConfig = Field(default_factory=CloudConfig)
     notifications: NotificationPolicyConfig = Field(default_factory=NotificationPolicyConfig)
+    pipeline: PipelineConfig | None = None
     describers: dict[str, DescriberConfig] = Field(min_length=1)
     phase0a: Phase0aConfig
 
@@ -149,6 +158,10 @@ class AppConfig(_StrictModel):
         missing = [name for name in self.phase0a.backends if name not in self.describers]
         if missing:
             raise ValueError(f"phase0a.backends not defined under describers: {missing}")
+        if self.pipeline is not None:
+            missing = [name for name in self.pipeline.chain if name not in self.describers]
+            if missing:
+                raise ValueError(f"pipeline.chain not defined under describers: {missing}")
         return self
 
     @property

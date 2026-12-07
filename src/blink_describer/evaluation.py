@@ -237,7 +237,8 @@ def _fmt_ratio(value: float | None) -> str:
 
 def format_metrics(scores: Mapping[str, BackendScore], labelled_clips: int) -> str:
     """Plain-text table of precision/recall per backend and check."""
-    header = f"{'backend':<30} {'failed':>6} " + " ".join(f"{c:>15}" for c in CHECKS)
+    width = max([30, *(len(name) for name in scores)])
+    header = f"{'backend':<{width}} {'failed':>6} " + " ".join(f"{c:>15}" for c in CHECKS)
     lines = [
         f"Accuracy vs labels ({labelled_clips} labelled clips), precision/recall per check:",
         header,
@@ -249,7 +250,7 @@ def format_metrics(scores: Mapping[str, BackendScore], labelled_clips: int) -> s
             for c in CHECKS
         ]
         cells = " ".join(f"{pair:>15}" for pair in pairs)
-        lines.append(f"{backend:<30} {result.failed:>6} {cells}")
+        lines.append(f"{backend:<{width}} {result.failed:>6} {cells}")
     lines.append(
         "precision = of the clips the model flagged, share that were right; "
         "recall = of the real cases, share the model caught. '-' = no cases."

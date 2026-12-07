@@ -111,9 +111,19 @@ describers:
     price_output_per_mtok: 7.50
     pricing_verified: false
 
+# Production describer chain. The local model is skipped when the gaming PC is off or
+# busy; a clip where a model sees nothing is passed on to the next, stronger one.
+# Phase 0a round 2 (70 labelled clips): local > Flash-Lite > Hydrogen 96% notify recall,
+# ~$2/month, 27 of 70 clips sent to the cloud; PC off (Flash-Lite > Hydrogen) 98%, ~$2.6.
+pipeline:
+  chain:
+    - lmstudio_pc
+    - gemini_flash_lite_video
+    - gemini_hydrogen_video
+  escalate_when_quiet: true
+
 phase0a:
   backends:
     - lmstudio_pc
     - gemini_flash_lite_video
-    - gemini_flash_lite_video_hires
     - gemini_hydrogen_video

@@ -62,6 +62,10 @@ Every describer returns the same JSON. People are split in two fields:
 
 `notifications:` in the config decides when a clip triggers a push. Defaults: people outside, vehicles, packages, unusual behaviour and animals (wildlife around the house) notify; people inside notify only between `indoor_people_from` and `indoor_people_until` (18:00 to 06:00 local time). Phase 0a writes the decision in the `notify` and `notify_reasons` columns.
 
+## Describer chain
+
+`pipeline.chain` lists the describers tried for each clip, in order. A describer that is unavailable (gaming PC off or busy) is skipped, a failed answer moves on to the next one, and with `escalate_when_quiet: true` a clip in which a describer sees nothing is passed on to the next, stronger one. The default chain is the local model, then Gemini Flash-Lite, then Gemini Hydrogen: with the PC off it starts from Flash-Lite. In Phase 0a round 2 (70 labelled clips) this caught 96% of the clips that should notify (98% with the PC off) for about $2-2.6 a month, because the cheaper models' errors were almost all missed small animals, which Hydrogen finds.
+
 ## GPU guard: no local inference while gaming
 
 Before every call to LM Studio the describer asks a small agent running on the gaming PC. Local inference is skipped (the next describer in the chain, e.g. Gemini, is used instead) when:
@@ -162,7 +166,7 @@ To score an existing results CSV again (after fixing labels or changing `notific
 uv run python experiments/rescore.py --results results/phase0a_<ts>.csv --labels labels.csv
 ```
 
-It also reports how often the animal species match the labels.
+It also reports how often the animal species match the labels, and simulates the describer chain in `pipeline.chain` (and the same chain with the gaming PC off) from the rows already in the CSV, with projected monthly cost and the share of clips sent to the cloud.
 
 Precision: of the clips a model flagged, the share that were right (low = false alarms). Recall: of the real cases, the share it caught (low = missed events). For notifications recall matters most.
 

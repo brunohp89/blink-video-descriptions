@@ -229,6 +229,13 @@ Round 1 results (2026-12-04/05, 10-13 clips, no labels, no timestamps because cl
 
 Round 2 (next): 30-50 clips copied with their `blink/YY-MM/YY-MM-DD/` folders, hand labels (`--init-labels`, `--labels`), precision/recall per backend including the notify decision; test Flash-Lite at `media_resolution: high` and Hydrogen at `thinking_level: low`.
 
+Round 2 results (2026-12-06, 70 labelled clips, 4 cameras; notify P/R = precision/recall of the notification decision):
+- Qwen3.5-9B local: notify 0.97/0.71, animals recall 0.62 (misses small and distant animals), 4 answers rejected (activity "none" with a dog present).
+- Flash-Lite video: notify 1.00/0.83, $0.66/month. Flash-Lite high resolution: 0.96/0.92, $1.39/month. Hydrogen (thinking low): 1.00/0.98, animals recall 1.00, $9/month, but calls the household dog a cat in several clips.
+- People outside: all models 9/10; the miss was a person unplugging a light from the doorway (rule changed: touching things outside counts as outside, and tampering is unusual).
+- Decision: chain local > Flash-Lite > Hydrogen with escalation on quiet clips (local skipped when the PC is off or gaming). Simulated: 0.98/0.96 notify, $2.10/month, 27/70 clips to the cloud; PC off 1.00/0.98, $2.60/month.
+- Other changes: activity "none" with subjects is corrected to "other" instead of rejected; wider wildlife list (skunk, raccoon, opossum, fox, rabbit, groundhog, chipmunk, coyote); Italian tags mapped to English.
+
 Original plan:
 1. Safely eject the current USB stick from the Blink app, copy ~20 real clips to a PC, reinsert.
 2. Verify LM Studio is reachable on the LAN (`curl -H "Authorization: Bearer $LMSTUDIO_API_KEY" http://<pc>:1234/v1/models`) and that Gemma 4 26B-A4B accepts images (single-image smoke test, check `mmproj` if it fails).

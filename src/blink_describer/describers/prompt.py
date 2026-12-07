@@ -22,7 +22,9 @@ watched area is everything the camera covers directly: yard, deck, driveway, str
 inside of the garage when the camera is in a garage. People inside a vehicle in the watched \
 area are in the watched area. A person seen only through a window or glass door of the \
 house, or standing in a doorway of the house without stepping into the watched area, is \
-inside the living space.
+inside the living space, unless they reach out to touch, move or unplug something in the \
+watched area (an outdoor plug, the camera, lights, objects on the deck): then they count \
+in "people_count".
 - Many clips are false positives (wind, rain, snow, insects, headlights, light changes, \
 shadows, reflections, compression noise). If nothing relevant happens outside and nobody is \
 visible inside, set "activity" to "none", both people counts to 0, empty lists, "package" \
@@ -37,13 +39,18 @@ Mention people inside the house when visible.
 - "people_indoor_visible": number of distinct people seen only inside the living space.
 - "vehicles": moving or arriving/leaving vehicles, English lowercase singular nouns \
 (car, truck, van, motorcycle, bicycle, bus, other). Ignore vehicles that stay parked.
-- "animals": English lowercase singular nouns (dog, cat, deer, bird, squirrel, other).
+- "animals": every animal species visible, English lowercase singular nouns from: dog, cat, \
+deer, squirrel, chipmunk, rabbit, raccoon, opossum, skunk, fox, coyote, groundhog, bird, \
+other. Look carefully for small or distant animals, also at night.
 - "package": true only if a parcel or package is carried, delivered, picked up or left.
 - "activity": one of arriving, leaving, passing, loitering, delivery, other, none. It must \
 not be "none" when "people_count" > 0, "vehicles" or "animals" are not empty, or "package" \
-is true. Use "other" when something happens outside that fits no other value.
-- "unusual": true only for behaviour a homeowner should check: trying doors or windows \
-from outside, looking into windows or cars, lingering at night, climbing fences, taking items.
+is true. Use "other" when something happens outside that fits no other value, for example \
+a pet moving on the deck.
+- "unusual": true only for behaviour a homeowner should check: touching, covering, moving or \
+unplugging the camera, its power, outdoor plugs or lights (also from a doorway); trying doors \
+or windows from outside; looking into windows or cars; lingering at night; climbing fences; \
+taking items. Ordinary chores (moving bins, carrying things, letting a pet out) are not unusual.
 - "confidence": 0.0 to 1.0, how sure you are of the summary.
 
 Return only the JSON object, with exactly these keys and no Markdown:

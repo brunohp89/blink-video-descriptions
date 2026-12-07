@@ -31,7 +31,6 @@ def test_parse_fenced_json_with_preamble() -> None:
         VALID_JSON.replace('"delivery"', '"dancing"'),
         VALID_JSON.replace("0.9", "1.5"),
         VALID_JSON.replace("}", ', "extra": 1}'),
-        VALID_JSON.replace('"delivery"', '"none"'),
         VALID_JSON.replace('"people_indoor_visible": 0, ', ""),
     ],
 )
@@ -60,3 +59,19 @@ def test_prompt_counts_garage_interior_as_watched_area() -> None:
 
     assert "inside of the garage" in SYSTEM_PROMPT
     assert "inside a vehicle" in SYSTEM_PROMPT
+
+
+def test_activity_none_with_subjects_becomes_other() -> None:
+    text = (
+        '{"summary": "Un cane è sulla terrazza.", "people_count": 0, '
+        '"people_indoor_visible": 1, "vehicles": [], "animals": ["cane"], "package": false, '
+        '"activity": "none", "unusual": false, "confidence": 0.8}'
+    )
+    desc = parse_description(text)
+    assert desc.activity == "other"
+    assert desc.animals == ["dog"]
+
+
+def test_tag_aliases() -> None:
+    text = VALID_JSON.replace('"vehicles": ["Van"]', '"vehicles": ["furgone", "Macchina"]')
+    assert parse_description(text).vehicles == ["van", "car"]
