@@ -184,6 +184,7 @@ def _prepare_clip(path: Path, root: Path, config: AppConfig, need_keyframes: boo
         location=config.camera_location(name.camera),
         recorded_at_local=recorded_local,
         duration_s=info.duration_s,
+        household=config.household,
     )
     keyframes: Sequence[Keyframe] = ()
     if need_keyframes:

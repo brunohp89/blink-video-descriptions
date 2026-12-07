@@ -236,6 +236,12 @@ Round 2 results (2026-12-06, 70 labelled clips, 4 cameras; notify P/R = precisio
 - Decision: chain local > Flash-Lite > Hydrogen with escalation on quiet clips (local skipped when the PC is off or gaming). Simulated: 0.98/0.96 notify, $2.10/month, 27/70 clips to the cloud; PC off 1.00/0.98, $2.60/month.
 - Other changes: activity "none" with subjects is corrected to "other" instead of rejected; wider wildlife list (skunk, raccoon, opossum, fox, rabbit, groundhog, chipmunk, coyote); Italian tags mapped to English.
 
+Round 3 (2026-12-06, same 70 clips, new prompt rules, vehicles relabelled):
+- Prompt changes worked: Qwen 0 invalid answers (was 4), notify recall 0.71 -> 0.79, animals 0.62 -> 0.73; Hydrogen 10/10 people outside (doorway tampering now counted) and flagged the unplugging as unusual.
+- Chain with escalation only on quiet clips missed both tampering clips with the PC off (Flash-Lite said "person inside", not quiet). Switched to escalating every answer that would not notify: PC on 0.94/0.98 notify, $3.15/month, 28/70 to the cloud; PC off 0.96/0.96, $4.32/month.
+- Species still unreliable: the household terrier was called cat and coyote by Hydrogen and cat by Flash-Lite. Added `household:` pet description to the prompt; species labels needed to measure it.
+- Gemini runs at temperature 1.0: differences of 1-3 clips between rounds are within run-to-run noise.
+
 Original plan:
 1. Safely eject the current USB stick from the Blink app, copy ~20 real clips to a PC, reinsert.
 2. Verify LM Studio is reachable on the LAN (`curl -H "Authorization: Bearer $LMSTUDIO_API_KEY" http://<pc>:1234/v1/models`) and that Gemma 4 26B-A4B accepts images (single-image smoke test, check `mmproj` if it fails).

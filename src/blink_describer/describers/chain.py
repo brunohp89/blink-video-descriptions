@@ -1,14 +1,16 @@
-"""Describer chain with escalation on quiet clips.
+"""Describer chain with escalation to stronger describers.
 
 Describers are tried in order. An unavailable describer (gaming PC off or busy) is
-skipped, a failed call moves on to the next one, and, with ``escalate_when_quiet``, a
-clip in which a describer sees nothing is passed on to the next, stronger describer.
-Phase 0a showed that the cheaper models' errors are almost all missed small animals,
-which this catches at a fraction of the strongest model's cost.
+skipped and a failed call moves on to the next one. With ``escalate_when="no_notify"``
+(default) a clip whose answer would not trigger a notification is passed on to the
+next, stronger describer; with ``"quiet"`` only clips in which nothing at all was seen.
+Phase 0a round 3 showed why ``no_notify`` is safer: on the two tampering clips the
+cheaper model reported "a person inside" (not quiet, no notification), so with
+``quiet`` the chain stopped there and never asked the model that got them right.
 
 Example: ``[lmstudio_pc, gemini_flash_lite_video, gemini_hydrogen_video]`` runs the
 local model when the PC is free, otherwise starts from Flash-Lite, and only calls
-Hydrogen for clips where the previous model saw nothing.
+Hydrogen for clips that the previous models would not notify.
 """
 
 from __future__ import annotations
@@ -16,9 +18,14 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Literal
 
+from blink_describer.config import NotificationPolicyConfig
 from blink_describer.describers.base import Describer, DescribeRequest, DescribeResult
 from blink_describer.describers.schema import ClipDescription
+from blink_describer.rules.policy import decide_for_description
+
+EscalateWhen = Literal["no_notify", "quiet", "never"]
 
 logger = logging.getLogger(__name__)
 
@@ -58,11 +65,27 @@ class ChainResult:
 
 
 class DescriberChain:
-    def __init__(self, describers: Sequence[Describer], escalate_when_quiet: bool = True) -> None:
+    def __init__(
+        self,
+        describers: Sequence[Describer],
+        escalate_when: EscalateWhen = "no_notify",
+        policy: NotificationPolicyConfig | None = None,
+    ) -> None:
         if not describers:
             raise ValueError("a describer chain needs at least one describer")
         self._describers = list(describers)
-        self._escalate_when_quiet = escalate_when_quiet
+        self._escalate_when: EscalateWhen = escalate_when
+        self._policy = policy or NotificationPolicyConfig()
+
+    def _escalate(self, description: ClipDescription, request: DescribeRequest) -> str | None:
+        """Why the clip goes to the next describer, or None to stop here."""
+        if self._escalate_when == "quiet" and is_quiet(description):
+            return "quiet"
+        if self._escalate_when == "no_notify":
+            when = request.context.recorded_at_local
+            if not decide_for_description(self._policy, description, when).notify:
+                return "quiet" if is_quiet(description) else "no-notify"
+        return None
 
     def describe(self, request: DescribeRequest) -> ChainResult:
         steps: list[ChainStep] = []
@@ -79,8 +102,9 @@ class DescriberChain:
                 steps.append(ChainStep(describer.name, result, "failed"))
                 continue
             final = result
-            if self._escalate_when_quiet and is_quiet(result.description):
-                steps.append(ChainStep(describer.name, result, "quiet"))
+            reason = self._escalate(result.description, request)
+            if reason is not None:
+                steps.append(ChainStep(describer.name, result, reason))
                 continue
             steps.append(ChainStep(describer.name, result, "found"))
             break

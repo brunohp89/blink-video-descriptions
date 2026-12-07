@@ -35,4 +35,6 @@ def build_chain(config: AppConfig) -> DescriberChain:
     if config.pipeline is None:
         raise DescriberError("no pipeline.chain in the configuration")
     describers = [build_describer(name, config) for name in config.pipeline.chain]
-    return DescriberChain(describers, escalate_when_quiet=config.pipeline.escalate_when_quiet)
+    return DescriberChain(
+        describers, escalate_when=config.pipeline.escalate_when, policy=config.notifications
+    )

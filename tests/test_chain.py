@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -88,7 +90,7 @@ def test_all_quiet_keeps_last_answer_and_failures_move_on() -> None:
 
 def test_no_escalation_when_disabled() -> None:
     lite, hydro = FakeDescriber("lite", QUIET), FakeDescriber("hydro", VALID_JSON)
-    result = DescriberChain([lite, hydro], escalate_when_quiet=False).describe(REQUEST)
+    result = DescriberChain([lite, hydro], escalate_when="never").describe(REQUEST)
     assert result.final is not None and result.final.backend == "lite"
     assert not hydro.calls
 
@@ -101,3 +103,60 @@ def test_example_config_chain() -> None:
         "gemini_flash_lite_video",
         "gemini_hydrogen_video",
     ]
+    assert config.pipeline.escalate_when == "no_notify"
+    assert config.household
+
+
+INSIDE_ONLY = (
+    '{"summary": "Una persona è dentro casa dietro la porta a vetri.", "people_count": 0, '
+    '"people_indoor_visible": 1, "vehicles": [], "animals": [], "package": false, '
+    '"activity": "none", "unusual": false, "confidence": 0.8}'
+)
+TAMPERING = (
+    '{"summary": "Una donna si sporge dalla porta e stacca una presa.", "people_count": 1, '
+    '"people_indoor_visible": 0, "vehicles": [], "animals": [], "package": false, '
+    '"activity": "other", "unusual": true, "confidence": 0.9}'
+)
+
+
+def _request_at(hour: int) -> DescribeRequest:
+    when = datetime(2026, 12, 4, hour, 0, tzinfo=ZoneInfo("America/New_York"))
+    return DescribeRequest(
+        clip_path=Path("clip.mp4"),
+        context=ClipContext("Deck", None, when, 10),
+        keyframes=[Keyframe(1.0, b"\xff\xd8")],
+    )
+
+
+def test_no_notify_escalates_answers_that_would_not_notify() -> None:
+    lite, hydro = FakeDescriber("lite", INSIDE_ONLY), FakeDescriber("hydro", TAMPERING)
+    result = DescriberChain([lite, hydro], escalate_when="no_notify").describe(_request_at(11))
+    assert result.final is not None and result.final.backend == "hydro"
+    assert result.path == "lite:no-notify > hydro:found"
+
+
+def test_quiet_mode_stops_on_person_inside() -> None:
+    lite, hydro = FakeDescriber("lite", INSIDE_ONLY), FakeDescriber("hydro", TAMPERING)
+    result = DescriberChain([lite, hydro], escalate_when="quiet").describe(_request_at(11))
+    assert result.final is not None and result.final.backend == "lite"
+    assert not hydro.calls
+
+
+def test_person_inside_at_night_notifies_and_stops() -> None:
+    lite, hydro = FakeDescriber("lite", INSIDE_ONLY), FakeDescriber("hydro", TAMPERING)
+    result = DescriberChain([lite, hydro]).describe(_request_at(21))
+    assert result.final is not None and result.final.backend == "lite"
+    assert not hydro.calls
+
+
+def test_legacy_escalate_flag_is_accepted() -> None:
+    from blink_describer.config import PipelineConfig
+
+    assert (
+        PipelineConfig.model_validate({"chain": ["a"], "escalate_when_quiet": True}).escalate_when
+        == "quiet"
+    )
+    assert (
+        PipelineConfig.model_validate({"chain": ["a"], "escalate_when_quiet": False}).escalate_when
+        == "never"
+    )

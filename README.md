@@ -64,7 +64,11 @@ Every describer returns the same JSON. People are split in two fields:
 
 ## Describer chain
 
-`pipeline.chain` lists the describers tried for each clip, in order. A describer that is unavailable (gaming PC off or busy) is skipped, a failed answer moves on to the next one, and with `escalate_when_quiet: true` a clip in which a describer sees nothing is passed on to the next, stronger one. The default chain is the local model, then Gemini Flash-Lite, then Gemini Hydrogen: with the PC off it starts from Flash-Lite. In Phase 0a round 2 (70 labelled clips) this caught 96% of the clips that should notify (98% with the PC off) for about $2-2.6 a month, because the cheaper models' errors were almost all missed small animals, which Hydrogen finds.
+`pipeline.chain` lists the describers tried for each clip, in order. A describer that is unavailable (gaming PC off or busy) is skipped, a failed answer moves on to the next one, and with `escalate_when: no_notify` (default) a clip whose answer would not trigger a notification is passed on to the next, stronger one (`quiet` escalates only clips where nothing at all was seen, `never` stops at the first valid answer). The default chain is the local model, then Gemini Flash-Lite, then Gemini Hydrogen: with the PC off it starts from Flash-Lite.
+
+In Phase 0a (70 labelled clips, two rounds) this caught 98-100% of the clips that should notify with the PC on (about $3.2-3.5 a month, 28-35 of 70 clips sent to the cloud) and 96-98% with the PC off ($4.2-4.3 a month). `quiet` was cheaper but missed both tampering clips: the cheaper model reported "a person inside", which is not quiet, so Hydrogen was never asked.
+
+`household:` in the config describes the family's own pets to the models; without it Hydrogen called a small terrier "cat" and "coyote".
 
 ## GPU guard: no local inference while gaming
 

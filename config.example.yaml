@@ -12,6 +12,13 @@ cameras:
   Giardinolatocancello: giardino laterale vicino al cancello
   Garage: interno del garage di casa
 
+# Optional: the household's own pets, passed to the models so they name them correctly
+# (Hydrogen called a small sandy terrier "cat" and "coyote" in Phase 0a). Describe looks,
+# not people. Remove the line if not needed.
+household: >-
+  We have one small, sandy/light-brown terrier-type dog that often goes on the deck,
+  the patio and the backyard, usually let out through the glass door.
+
 media:
   keyframes: 6               # frames per clip for keyframe-based describers
   keyframe_max_width: 768    # px; 1280 was slower with no visible gain in Phase 0a
@@ -113,14 +120,14 @@ describers:
 
 # Production describer chain. The local model is skipped when the gaming PC is off or
 # busy; a clip where a model sees nothing is passed on to the next, stronger one.
-# Phase 0a round 2 (70 labelled clips): local > Flash-Lite > Hydrogen 96% notify recall,
-# ~$2/month, 27 of 70 clips sent to the cloud; PC off (Flash-Lite > Hydrogen) 98%, ~$2.6.
+# Phase 0a rounds 2-3 (70 labelled clips), escalating when the answer would not notify:
+# PC on 98-100% notify recall, ~$3.2-3.5/month; PC off 96-98%, ~$4.2-4.3/month.
 pipeline:
   chain:
     - lmstudio_pc
     - gemini_flash_lite_video
     - gemini_hydrogen_video
-  escalate_when_quiet: true
+  escalate_when: no_notify   # no_notify | quiet | never
 
 phase0a:
   backends:

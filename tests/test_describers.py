@@ -183,3 +183,11 @@ def test_gemini_video_is_sent_inline_without_audio(synthetic_clip: Path) -> None
     video = fake.models.calls[0]["contents"][0].parts[0]
     assert video.inline_data.mime_type == "video/mp4"
     assert len(video.inline_data.data) < synthetic_clip.stat().st_size
+
+
+def test_household_notes_reach_the_prompt() -> None:
+    from blink_describer.describers.prompt import context_text
+
+    context = ClipContext("Deck", "terrazza", None, 10, household="A small sandy terrier.")
+    assert "Household notes: A small sandy terrier." in context_text(context)
+    assert "Household notes" not in context_text(CONTEXT)

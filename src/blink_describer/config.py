@@ -124,8 +124,21 @@ class PipelineConfig(_StrictModel):
     """Describers tried in order for each clip (see ``describers/chain.py``)."""
 
     chain: list[str] = Field(min_length=1)
-    # Pass a clip on to the next describer when the current one sees nothing.
-    escalate_when_quiet: bool = True
+    # When a clip is passed on to the next describer:
+    #   no_notify: the answer would not trigger a notification (default, safest)
+    #   quiet:     the describer saw nothing at all
+    #   never:     the first valid answer is final
+    escalate_when: Literal["no_notify", "quiet", "never"] = "no_notify"
+
+    @model_validator(mode="before")
+    @classmethod
+    def _legacy_escalate_flag(cls, data: object) -> object:
+        """Accept the older ``escalate_when_quiet: true/false`` key."""
+        if isinstance(data, dict) and "escalate_when_quiet" in data:
+            data = dict(data)
+            legacy = data.pop("escalate_when_quiet")
+            data.setdefault("escalate_when", "quiet" if legacy else "never")
+        return data
 
 
 class Phase0aConfig(_StrictModel):
@@ -135,6 +148,9 @@ class Phase0aConfig(_StrictModel):
 class AppConfig(_StrictModel):
     timezone: str = "America/New_York"
     cameras: dict[str, str] = Field(default_factory=dict)
+    # Free text given to the models about the household's own pets, e.g.
+    # "We have a small sandy-coloured terrier that often goes on the deck and patio."
+    household: str | None = None
     media: MediaConfig = Field(default_factory=MediaConfig)
     cloud: CloudConfig = Field(default_factory=CloudConfig)
     notifications: NotificationPolicyConfig = Field(default_factory=NotificationPolicyConfig)

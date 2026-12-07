@@ -125,9 +125,13 @@ def _row_is_quiet(row: dict[str, str]) -> bool:
 
 
 def _simulate_chain(
-    chain: Sequence[str], by_backend: dict[str, dict[str, str]]
+    chain: Sequence[str],
+    by_backend: dict[str, dict[str, str]],
+    escalate_when: str,
+    policy: NotificationPolicyConfig,
+    when: datetime | None,
 ) -> tuple[dict[str, str] | None, float, bool]:
-    """(final row, cost, sent to cloud) for one clip, following the chain semantics."""
+    """(final row, cost, sent to cloud) for one clip, with the chain's escalation rule."""
     final: dict[str, str] | None = None
     cost = 0.0
     cloud = False
@@ -140,7 +144,14 @@ def _simulate_chain(
         if row.get("status") != "ok":
             continue
         final = row
-        if not _row_is_quiet(row):
+        if escalate_when == "quiet":
+            escalate = _row_is_quiet(row)
+        elif escalate_when == "no_notify":
+            predicted = _predicted(row, when, policy)
+            escalate = predicted is None or not predicted.notify
+        else:
+            escalate = False
+        if not escalate:
             break
     return final, cost, cloud
 
@@ -208,6 +219,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     for row in rows:
         per_clip[row["clip"]][row["backend"]] = row
     chain_costs: list[tuple[str, float, int, int]] = []
+    escalate_when = config.pipeline.escalate_when if config.pipeline else "no_notify"
     for chain in _chains_to_simulate(config, args.chain):
         name = "chain:" + ">".join(chain)
         total_cost, sent, clips = 0.0, 0, 0
@@ -215,11 +227,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             label = find_label(labels, clip)
             if label is None:
                 continue
-            final, cost, cloud = _simulate_chain(chain, by_backend)
-            total_cost, sent, clips = total_cost + cost, sent + cloud, clips + 1
             any_row = next(iter(by_backend.values()))
             stamp = any_row.get("recorded_at_local") or ""
             when = datetime.fromisoformat(stamp) if stamp else None
+            final, cost, cloud = _simulate_chain(chain, by_backend, escalate_when, policy, when)
+            total_cost, sent, clips = total_cost + cost, sent + cloud, clips + 1
             predicted = _predicted(final, when, policy) if final is not None else None
             scored.append((name, _expected(label, when, policy), predicted))
             if final is not None and predicted is not None and label.animals and predicted.animal:

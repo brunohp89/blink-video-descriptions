@@ -29,6 +29,9 @@ in "people_count".
 shadows, reflections, compression noise). If nothing relevant happens outside and nobody is \
 visible inside, set "activity" to "none", both people counts to 0, empty lists, "package" \
 false, "unusual" false and "summary" to "{NO_ACTIVITY_SUMMARY}".
+- "Household notes", when given, describe the family's own pets: use them to name the \
+species of an animal that matches the description, but still report it in "animals". \
+They never identify people.
 - When the camera view is described in Italian, reuse those Italian words for places \
 (for example "terrazza", not a translation of an English word).
 
@@ -65,6 +68,8 @@ class ClipContext:
     location: str | None
     recorded_at_local: datetime | None
     duration_s: float
+    # Free text about the household's own pets (from config ``household``).
+    household: str | None = None
 
 
 def _part_of_day(hour: int) -> str:
@@ -85,7 +90,10 @@ def context_text(context: ClipContext) -> str:
         when = f"{ts:%A %Y-%m-%d %H:%M} local time ({_part_of_day(ts.hour)})"
     else:
         when = "unknown time (judge day or night only from the image)"
-    return f"Camera: {camera}.{view} Recorded: {when}. Clip duration: {context.duration_s:.0f} s."
+    text = f"Camera: {camera}.{view} Recorded: {when}. Clip duration: {context.duration_s:.0f} s."
+    if context.household:
+        text += f"\nHousehold notes: {context.household}"
+    return text
 
 
 def video_instruction(context: ClipContext) -> str:
