@@ -77,6 +77,12 @@ class DescriberChain:
         self._escalate_when: EscalateWhen = escalate_when
         self._policy = policy or NotificationPolicyConfig()
 
+    def needs_keyframes(self, allow_cloud: bool = True) -> bool:
+        """Whether any describer that may run takes keyframes (so they must be extracted)."""
+        return any(
+            d.input_mode == "keyframes" and (allow_cloud or d.local) for d in self._describers
+        )
+
     def _escalate(self, description: ClipDescription, request: DescribeRequest) -> str | None:
         """Why the clip goes to the next describer, or None to stop here."""
         if self._escalate_when == "quiet" and is_quiet(description):

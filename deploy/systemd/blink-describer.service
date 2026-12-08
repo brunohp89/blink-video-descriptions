@@ -1,0 +1,19 @@
+[Unit]
+Description=Blink describer pipeline (ingest + description worker)
+# Needs the SSD and the USB gadget up; restarts on failure.
+RequiresMountsFor=/mnt/ssd
+Wants=blink-gadget.service
+After=blink-gadget.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/blink-describer
+ExecStart=/opt/blink-describer/.venv/bin/python -m blink_describer --config /opt/blink-describer/config.yaml --env-file /opt/blink-describer/.env
+Restart=on-failure
+RestartSec=10
+# Root is needed to mount the gadget image read-only.
+User=root
+
+[Install]
+WantedBy=multi-user.target

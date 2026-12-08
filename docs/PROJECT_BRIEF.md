@@ -287,7 +287,13 @@ Original 0b plan:
 4. Robustness: SM2 power cycle, Pi 4 reboot, `gadget down/up`, cleanup cycle without reformat prompt.
 5. Go/no-go. If no-go: fallback 4.5, or wait for a Pi Zero 2 W.
 
-**Phase 1: MVP pipeline**
+**Phase 1: MVP pipeline (started 2026-12-08)**
+
+Done: SQLite storage (`storage.py`), ingest service (`ingest/service.py`: read-only scans, stability check, archive copy with SHA-256, describe jobs), worker (`processor/worker.py`: thumbnail, throttle, describer chain, notification policy, separate notify job, backoff and dead jobs), service entry point (`python -m blink_describer`, `deploy/systemd/blink-describer.service`).
+
+Decision (2026-12-08): the user-facing side is an installable web app (PWA) for Bruno and his wife (both Android): clip list by day with thumbnails and descriptions, filters, video playback, Web Push for clips that should notify (replacing the ntfy app). Remote access through Cloudflare Tunnel + Cloudflare Access (email one-time code, free up to 50 users, domain ~$11/year): no open router port, works with NordVPN on the phones; the app keeps its own login as a second layer. Trade-off accepted: Cloudflare terminates TLS. A second VPN (Tailscale) conflicted with NordVPN.
+
+Original Phase 1 plan:
 gadget + ingest + processor + describer chain (LM Studio primary, Gemini Flash-Lite fallback) + ntfy push with thumbnail. Idempotency, retries, structured logging, systemd, health check endpoint.
 
 **Phase 2: Viewer**

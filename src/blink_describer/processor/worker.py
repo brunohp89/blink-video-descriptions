@@ -1,0 +1,270 @@
+"""Worker: describes archived clips and sends notifications, one queued job at a time.
+
+``describe`` job: thumbnail, throttle decision, describer chain (local model when the
+gaming PC is free, then the cloud models), description stored, notification decision.
+If the clip should notify, a separate ``notify`` job is queued, so a failed push is
+retried without paying for the description again.
+
+Failures are retried with exponential backoff; after ``max_attempts`` the job is
+marked dead and logged.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from collections.abc import Callable, Sequence
+from datetime import datetime, timedelta
+
+from blink_describer.config import AppConfig
+from blink_describer.describers.base import DescribeRequest
+from blink_describer.describers.chain import DescriberChain
+from blink_describer.describers.prompt import ClipContext
+from blink_describer.media import Keyframe, MediaError, extract_keyframes, make_thumbnail
+from blink_describer.notifiers.base import Notification, Notifier, NotifyError
+from blink_describer.rules.policy import decide_for_description
+from blink_describer.rules.throttle import ClipThrottle, ThrottleDecision
+from blink_describer.storage import ClipRecord, Database, Job, utc_now
+
+logger = logging.getLogger(__name__)
+
+# ntfy-style tags (emoji shortcodes) per notification reason.
+_REASON_TAGS = {
+    "people_outside": "bust_in_silhouette",
+    "vehicles": "car",
+    "package": "package",
+    "unusual": "warning",
+    "animals": "paw_prints",
+    "people_inside_evening_night": "house",
+    "people_inside_unknown_time": "house",
+}
+
+
+class RetryableError(RuntimeError):
+    """The job could not complete now and should be retried later."""
+
+
+class Worker:
+    def __init__(
+        self,
+        config: AppConfig,
+        db: Database,
+        chain: DescriberChain,
+        notifiers: Sequence[Notifier] = (),
+        throttle: ClipThrottle | None = None,
+        now: Callable[[], datetime] = utc_now,
+    ) -> None:
+        self._config = config
+        self._db = db
+        self._chain = chain
+        self._notifiers = list(notifiers)
+        self._throttle = throttle or ClipThrottle(config.throttle)
+        self._now = now
+        # Throttle decisions per clip, so a retried job does not count twice.
+        self._decisions: dict[int, ThrottleDecision] = {}
+
+    # --- loop --------------------------------------------------------------------
+
+    def run_once(self) -> bool:
+        """Process one due job. Returns False when the queue had nothing due."""
+        job = self._db.claim_job(self._now())
+        if job is None:
+            return False
+        try:
+            if job.kind == "describe":
+                self._describe(job)
+            elif job.kind == "notify":
+                self._notify(job)
+            else:
+                raise RetryableError(f"unknown job kind {job.kind!r}")
+        except (RetryableError, MediaError, NotifyError, OSError) as exc:
+            self._reschedule(job, str(exc))
+        else:
+            self._db.complete_job(job.id, self._now())
+        return True
+
+    def run(self, stop: Callable[[], bool]) -> None:
+        requeued = self._db.requeue_running(self._now())
+        if requeued:
+            logger.info("requeued %d jobs left running by a previous stop", requeued)
+        logger.info("worker started")
+        while not stop():
+            if not self.run_once():
+                _sleep_until(stop, self._config.worker.poll_s)
+
+    def _reschedule(self, job: Job, error: str) -> None:
+        cfg = self._config.worker
+        now = self._now()
+        if job.attempts >= cfg.max_attempts:
+            logger.error(
+                "job %d (%s) dead after %d attempts: %s", job.id, job.kind, job.attempts, error
+            )
+            self._db.fail_job(job.id, error, None, now)
+            return
+        delay = min(cfg.backoff_base_s * 2 ** (job.attempts - 1), cfg.backoff_max_s)
+        logger.warning(
+            "job %d (%s) attempt %d failed, retry in %.0f s: %s",
+            job.id,
+            job.kind,
+            job.attempts,
+            delay,
+            error,
+        )
+        self._db.fail_job(job.id, error, now + timedelta(seconds=delay), now)
+
+    # --- describe ----------------------------------------------------------------
+
+    def _context(self, clip: ClipRecord) -> ClipContext:
+        return ClipContext(
+            camera=clip.camera,
+            location=self._config.camera_location(clip.camera),
+            recorded_at_local=clip.recorded_at_utc.astimezone(self._config.tz),
+            duration_s=clip.duration_s,
+            household=self._config.household,
+        )
+
+    def _keyframes(self, clip: ClipRecord, allow_cloud: bool) -> list[Keyframe]:
+        if not self._chain.needs_keyframes(allow_cloud):
+            return []
+        media = self._config.media
+        return extract_keyframes(
+            clip.archive_path,
+            clip.duration_s,
+            media.keyframes,
+            media.keyframe_max_width,
+            media.keyframe_jpeg_quality,
+        )
+
+    def _describe(self, job: Job) -> None:
+        clip = self._db.get_clip(job.clip_id)
+        if clip.thumb_path is None:
+            thumb = make_thumbnail(
+                clip.archive_path,
+                clip.archive_path.with_suffix(".jpg"),
+                clip.duration_s * 0.4,
+                self._config.worker.thumbnail_width,
+            )
+            self._db.set_thumb(clip.id, thumb)
+
+        decision = self._decisions.get(clip.id)
+        if decision is None:
+            decision = self._throttle.check(clip.camera, clip.recorded_at_utc)
+            self._decisions[clip.id] = decision
+        throttled = not decision.analyze
+        if throttled:
+            logger.info("clip %d %s", clip.id, decision.reason)
+        now = self._now()
+
+        if throttled and self._config.throttle.applies_to == "all":
+            self._store_without_description(clip.id, "throttled", now)
+            return
+
+        context = self._context(clip)
+        request = DescribeRequest(
+            clip_path=clip.archive_path,
+            context=context,
+            keyframes=self._keyframes(clip, allow_cloud=not throttled),
+        )
+        result = self._chain.describe(request, allow_cloud=not throttled)
+        final = result.final
+        if final is None or final.description is None:
+            if throttled:
+                self._store_without_description(clip.id, result.path or "throttled", now)
+                return
+            raise RetryableError(f"no describer produced a description ({result.path})")
+
+        desc = final.description
+        policy = decide_for_description(self._config.notifications, desc, context.recorded_at_local)
+        reasons = policy.reasons
+        notify = policy.notify
+        age = now - clip.recorded_at_utc
+        if notify and age > timedelta(minutes=self._config.ingest.notify_max_age_min):
+            logger.info(
+                "clip %d would notify but is %.0f min old: skipped",
+                clip.id,
+                age.total_seconds() / 60,
+            )
+            notify = False
+        self._db.add_description(
+            clip_id=clip.id,
+            backend=final.backend,
+            provider=final.provider,
+            model=final.model,
+            summary=desc.summary,
+            description=desc.model_dump(),
+            raw_text=final.raw_text,
+            chain_path=result.path,
+            throttled=throttled,
+            latency_ms=final.latency_ms,
+            cost_usd=result.cost_usd,
+            notify=notify,
+            notify_reasons=reasons,
+            now=now,
+        )
+        self._decisions.pop(clip.id, None)
+        logger.info(
+            "clip %d described by %s ($%.5f, %s): %s",
+            clip.id,
+            final.backend,
+            result.cost_usd,
+            "notify " + ",".join(reasons) if notify else "no notification",
+            desc.summary,
+        )
+        if notify and self._notifiers:
+            self._db.enqueue(clip.id, "notify", now)
+
+    def _store_without_description(self, clip_id: int, path: str, now: datetime) -> None:
+        self._db.add_description(
+            clip_id=clip_id,
+            backend=None,
+            provider=None,
+            model=None,
+            summary=None,
+            description=None,
+            raw_text=None,
+            chain_path=path,
+            throttled=True,
+            latency_ms=None,
+            cost_usd=0.0,
+            notify=False,
+            notify_reasons=(),
+            now=now,
+        )
+        self._decisions.pop(clip_id, None)
+
+    # --- notify ------------------------------------------------------------------
+
+    def build_notification(self, clip: ClipRecord) -> Notification | None:
+        record = self._db.latest_description(clip.id)
+        if record is None or not record.notify or record.summary is None:
+            return None
+        local = clip.recorded_at_utc.astimezone(self._config.tz)
+        unusual = "unusual" in record.notify_reasons
+        priority = 3
+        if self._config.ntfy is not None:
+            priority = self._config.ntfy.unusual_priority if unusual else self._config.ntfy.priority
+        return Notification(
+            title=f"{clip.camera or 'Camera'} {local:%H:%M}",
+            message=record.summary,
+            attachment=clip.thumb_path,
+            priority=priority,
+            tags=tuple(_REASON_TAGS[r] for r in record.notify_reasons if r in _REASON_TAGS),
+        )
+
+    def _notify(self, job: Job) -> None:
+        clip = self._db.get_clip(job.clip_id)
+        notification = self.build_notification(clip)
+        if notification is None:
+            return
+        for notifier in self._notifiers:
+            notifier.send(notification)
+            self._db.add_notification(
+                clip.id, notifier.channel, notification.title, notification.message, self._now()
+            )
+        logger.info("clip %d notified: %s", clip.id, notification.message)
+
+
+def _sleep_until(stop: Callable[[], bool], seconds: float) -> None:
+    deadline = time.monotonic() + seconds
+    while not stop() and time.monotonic() < deadline:
+        time.sleep(min(0.5, max(0.0, deadline - time.monotonic())))

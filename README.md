@@ -10,7 +10,7 @@ The full design, constraints and milestones are in [docs/PROJECT_BRIEF.md](docs/
 |---|---|---|
 | 0a | AI spike: local model (LM Studio) vs Gemini on real clips | **Done** (2026-12-07): chain Qwen3.5-9B > Flash-Lite > Hydrogen |
 | 0b | USB gadget spike: Pi 4 + splitter + SM2 | **In progress**: procedure in [docs/PHASE0B.md](docs/PHASE0B.md) |
-| 1 | MVP pipeline: gadget, ingest, processor, describer chain, ntfy | Not started |
+| 1 | MVP pipeline: gadget, ingest, processor, describer chain, push | **In progress**: storage, ingest, worker, service done; web app next |
 | 2 | Viewer PWA, retention | Not started |
 | 3 | `/hint` from notif-control, rules, digest, NL search | Not started |
 
@@ -26,10 +26,14 @@ src/blink_describer/
   gadget/            # USB mass-storage gadget (configfs): create-image, up, down, status
   ingest/            # read-only image access; watch.py = Phase 0b clip monitor
   rules/throttle.py  # per-camera burst limit for paid analysis
+  storage.py         # SQLite: clips, ingest ledger, job queue, descriptions, notifications
+  processor/worker.py  # describe + notify jobs (thumbnail, throttle, chain, policy)
+  service.py         # python -m blink_describer: ingest + worker threads (systemd unit in deploy/)
+  notifiers/         # Notifier protocol, ntfy
   gpu_agent.py       # runs on the gaming PC: reports GPU load and running games
   gpu_guard.py       # asks the agent before every local LLM call
   evaluation.py      # Phase 0a labels and precision/recall
-  sources/ processor/ prefilter/ notifiers/ ui/   # Phase 1+
+  sources/ prefilter/ ui/   # later
 experiments/
   phase0a_describe.py
 deploy/

@@ -1,0 +1,173 @@
+from __future__ import annotations
+
+import shutil
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from blink_describer.config import AppConfig, ThrottleConfig, WorkerConfig, load_config
+from blink_describer.describers.chain import DescriberChain
+from blink_describer.notifiers.base import Notification, NotifyError
+from blink_describer.processor.worker import Worker
+from blink_describer.storage import Database
+from tests.conftest import VALID_JSON
+from tests.test_chain import QUIET, FakeDescriber
+
+ROOT = Path(__file__).resolve().parents[1]
+RECORDED = datetime(2026, 12, 8, 1, 27, 6, tzinfo=UTC)  # 20:27 local
+
+
+@dataclass
+class FakeNotifier:
+    channel: str = "fake"
+    sent: list[Notification] = field(default_factory=list)
+    fail: bool = False
+
+    def send(self, notification: Notification) -> None:
+        if self.fail:
+            raise NotifyError("down")
+        self.sent.append(notification)
+
+
+def _config(**updates: object) -> AppConfig:
+    config = load_config(ROOT / "config.example.yaml")
+    return config.model_copy(update=updates)
+
+
+def _add_clip(db: Database, tmp_path: Path, clip: Path, recorded: datetime, n: int = 1) -> int:
+    target = tmp_path / "archive" / f"clip{n}.mp4"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(clip, target)
+    rel = f"blink/{n}.mp4"
+    db.ledger_observe(rel, 1, 1.0, recorded)
+    clip_id = db.add_clip(
+        camera="Garage",
+        recorded_at_utc=recorded,
+        duration_s=4.0,
+        rel_path=rel,
+        archive_path=target,
+        size_bytes=target.stat().st_size,
+        sha256="x",
+        source="test",
+        now=recorded,
+    )
+    db.enqueue(clip_id, "describe", recorded)
+    return clip_id
+
+
+def _worker(
+    config: AppConfig,
+    db: Database,
+    describers: list[FakeDescriber],
+    notifier: FakeNotifier,
+    now: datetime,
+) -> Worker:
+    chain = DescriberChain(describers, policy=config.notifications)
+    return Worker(config, db, chain, [notifier], now=lambda: now)
+
+
+def test_describe_then_notify(tmp_path: Path, synthetic_clip: Path) -> None:
+    db = Database(tmp_path / "db.sqlite")
+    clip_id = _add_clip(db, tmp_path, synthetic_clip, RECORDED)
+    notifier = FakeNotifier()
+    lite = FakeDescriber("lite", VALID_JSON, cost=0.0004)
+    worker = _worker(_config(), db, [lite], notifier, RECORDED + timedelta(seconds=25))
+
+    assert worker.run_once()  # describe
+    clip = db.get_clip(clip_id)
+    assert clip.thumb_path is not None and clip.thumb_path.exists()
+    record = db.latest_description(clip_id)
+    assert record is not None and record.notify and "people_outside" in record.notify_reasons
+    assert db.job_status(clip_id, "notify") == "pending"
+
+    assert worker.run_once()  # notify
+    [sent] = notifier.sent
+    assert sent.title == "Garage 20:27"
+    assert sent.message == "Un corriere lascia un pacco davanti alla porta."
+    assert sent.attachment == clip.thumb_path
+    assert "package" in sent.tags
+    assert db.job_status(clip_id, "notify") == "done"
+    assert not worker.run_once()
+
+
+def test_throttled_clip_skips_cloud(tmp_path: Path, synthetic_clip: Path) -> None:
+    db = Database(tmp_path / "db.sqlite")
+    config = _config(throttle=ThrottleConfig(window_s=600, max_clips=1))
+    first = _add_clip(db, tmp_path, synthetic_clip, RECORDED, n=1)
+    second = _add_clip(db, tmp_path, synthetic_clip, RECORDED + timedelta(seconds=30), n=2)
+    local = FakeDescriber("local", QUIET, local=True)
+    lite = FakeDescriber("lite", VALID_JSON)
+    worker = _worker(config, db, [local, lite], FakeNotifier(), RECORDED + timedelta(minutes=1))
+    worker.run_once()  # first clip: local quiet -> escalates to lite
+    assert len(lite.calls) == 1
+    worker.run_once()  # notify job of the first clip
+    worker.run_once()  # second clip: throttled, local only
+    assert len(lite.calls) == 1 and len(local.calls) == 2
+    record = db.latest_description(second)
+    assert record is not None and record.throttled and not record.notify
+    assert db.latest_description(first) is not None
+
+
+def test_failures_back_off_then_die(tmp_path: Path, synthetic_clip: Path) -> None:
+    db = Database(tmp_path / "db.sqlite")
+    clip_id = _add_clip(db, tmp_path, synthetic_clip, RECORDED)
+    config = _config(worker=WorkerConfig(max_attempts=2, backoff_base_s=60))
+    now = RECORDED + timedelta(seconds=30)
+    broken = FakeDescriber("lite", None)
+    worker = _worker(config, db, [broken], FakeNotifier(), now)
+    worker.run_once()
+    assert db.job_status(clip_id, "describe") == "pending"
+    assert not worker.run_once()  # backoff: not due yet
+    later = _worker(config, db, [broken], FakeNotifier(), now + timedelta(seconds=61))
+    later.run_once()
+    assert db.job_status(clip_id, "describe") == "dead"
+
+
+def test_old_clip_does_not_notify_and_failed_push_retries(
+    tmp_path: Path, synthetic_clip: Path
+) -> None:
+    db = Database(tmp_path / "db.sqlite")
+    old = _add_clip(db, tmp_path, synthetic_clip, RECORDED)
+    worker = _worker(
+        _config(),
+        db,
+        [FakeDescriber("lite", VALID_JSON)],
+        FakeNotifier(),
+        RECORDED + timedelta(hours=2),
+    )
+    worker.run_once()
+    record = db.latest_description(old)
+    assert record is not None and not record.notify
+    assert db.job_status(old, "notify") is None
+
+    fresh = _add_clip(db, tmp_path, synthetic_clip, RECORDED + timedelta(hours=2), n=2)
+    down = FakeNotifier(fail=True)
+    worker = _worker(
+        _config(),
+        db,
+        [FakeDescriber("lite", VALID_JSON)],
+        down,
+        RECORDED + timedelta(hours=2, seconds=20),
+    )
+    worker.run_once()
+    worker.run_once()
+    assert db.job_status(fresh, "notify") == "pending"  # rescheduled, not lost
+
+
+@pytest.mark.parametrize("applies_to", ["all"])
+def test_throttle_all_stores_without_description(
+    tmp_path: Path, synthetic_clip: Path, applies_to: str
+) -> None:
+    db = Database(tmp_path / "db.sqlite")
+    config = _config(throttle=ThrottleConfig(max_clips=1, applies_to=applies_to))
+    _add_clip(db, tmp_path, synthetic_clip, RECORDED, n=1)
+    second = _add_clip(db, tmp_path, synthetic_clip, RECORDED + timedelta(seconds=10), n=2)
+    local = FakeDescriber("local", VALID_JSON, local=True)
+    worker = _worker(config, db, [local], FakeNotifier(), RECORDED + timedelta(seconds=30))
+    for _ in range(3):
+        worker.run_once()
+    record = db.latest_description(second)
+    assert record is not None and record.throttled and record.summary is None
+    assert len(local.calls) == 1
