@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block body %}
+<header class="topbar">
+  <h1>{{ title }}</h1>
+  <button id="push-toggle" class="icon-button" type="button" hidden aria-label="Notifiche">🔔</button>
+</header>
+
+<nav class="day-nav" aria-label="Giorno">
+  <a class="arrow" href="{{ prev_link }}" aria-label="Giorno precedente">‹</a>
+  <span class="day">{{ day_label }}</span>
+  {% if next_link %}<a class="arrow" href="{{ next_link }}" aria-label="Giorno successivo">›</a>{% else %}<span class="arrow disabled">›</span>{% endif %}
+  {% if today_link %}<a class="today" href="{{ today_link }}">Oggi</a>{% endif %}
+</nav>
+
+<nav class="chips" aria-label="Filtri">
+  <a class="chip{% if not kind %} active{% endif %}" href="{{ link(kind=None) }}">Tutti</a>
+  {% for key, label in kinds.items() %}
+  <a class="chip{% if kind == key %} active{% endif %}" href="{{ link(kind=key) }}">{{ label }}</a>
+  {% endfor %}
+</nav>
+{% if cameras|length > 1 %}
+<nav class="chips" aria-label="Telecamere">
+  <a class="chip small{% if not camera %} active{% endif %}" href="{{ link(camera=None) }}">Tutte le camere</a>
+  {% for cam in cameras %}
+  <a class="chip small{% if camera == cam %} active{% endif %}" href="{{ link(camera=cam) }}">{{ cam }}</a>
+  {% endfor %}
+</nav>
+{% endif %}
+
+<main class="list">
+  {% for clip, local, clip_badges in clips %}
+  <a class="card{% if clip.notified %} notified{% endif %}" href="/clip/{{ clip.id }}">
+    {% if clip.has_thumb %}
+    <img class="thumb" src="/media/thumb/{{ clip.id }}" alt="" loading="lazy" width="160" height="90">
+    {% else %}
+    <div class="thumb placeholder">▶</div>
+    {% endif %}
+    <div class="card-body">
+      <div class="meta"><strong>{{ local.strftime("%H:%M") }}</strong> · {{ clip.camera or "Camera" }}{% if clip.notified %} · 🔔{% endif %}</div>
+      <p class="summary">
+        {% if clip.summary %}{{ clip.summary }}
+        {% elif clip.throttled %}<span class="muted">Non analizzato (tante clip ravvicinate)</span>
+        {% else %}<span class="muted">In elaborazione…</span>{% endif %}
+      </p>
+      {% if clip_badges %}<div class="badges">{% for b in clip_badges %}<span class="badge">{{ b.icon }} {{ b.label }}</span>{% endfor %}</div>{% endif %}
+    </div>
+  </a>
+  {% else %}
+  <p class="empty">Nessun video{% if kind or camera %} con questi filtri{% endif %}.</p>
+  {% endfor %}
+</main>
+
+<footer class="footer">
+  {% if push_ready %}<button id="push-test" class="link-button" type="button" hidden>Invia notifica di prova</button>{% endif %}
+  <form method="post" action="/logout"><button class="link-button" type="submit">Esci</button></form>
+</footer>
+{% endblock %}

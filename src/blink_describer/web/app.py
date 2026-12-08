@@ -1,0 +1,435 @@
+"""FastAPI web app served on the Pi (127.0.0.1) and published through Cloudflare Tunnel.
+
+Pages are rendered on the server (Jinja2) with a little JavaScript for the service
+worker and push subscription, so the app stays light on old phones and needs no build
+step. Every page, clip and image requires the app login; only the login page, the
+manifest, the service worker, static assets and the health check are public (they
+contain nothing private and sit behind Cloudflare Access anyway).
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta
+from pathlib import Path
+from urllib.parse import quote, urlencode
+
+from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from pydantic import BaseModel
+from starlette.middleware.sessions import SessionMiddleware
+
+from blink_describer.config import AppConfig, ConfigError
+from blink_describer.notifiers.base import Notification, NotifyError
+from blink_describer.notifiers.webpush import WebPushNotifier, public_key_from_private
+from blink_describer.storage import ClipView, Database, PushSubscription, utc_now
+from blink_describer.web.auth import LoginLimiter, verify_password
+
+logger = logging.getLogger(__name__)
+
+HERE = Path(__file__).parent
+KINDS = {
+    "persone": "Persone",
+    "animali": "Animali",
+    "veicoli": "Veicoli",
+    "notificati": "Notificati",
+}
+_WEEKDAYS = ["lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica"]
+_MONTHS = [
+    "gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno",
+    "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre",
+]  # fmt: skip
+_ANIMALS_IT = {
+    "dog": "cane", "cat": "gatto", "deer": "cervo", "squirrel": "scoiattolo",
+    "chipmunk": "tamia", "rabbit": "coniglio", "raccoon": "procione", "opossum": "opossum",
+    "skunk": "puzzola", "fox": "volpe", "coyote": "coyote", "groundhog": "marmotta",
+    "bird": "uccello", "other": "animale",
+}  # fmt: skip
+_CSP = (
+    "default-src 'self'; img-src 'self' data:; media-src 'self'; script-src 'self'; "
+    "style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; "
+    "form-action 'self'"
+)
+
+
+class SubscriptionIn(BaseModel):
+    endpoint: str
+    keys: dict[str, str]
+
+
+@dataclass(frozen=True)
+class Badge:
+    icon: str
+    label: str
+
+
+def _require_env(name: str) -> str:
+    value = os.environ.get(name)
+    if not value:
+        raise ConfigError(f"{name} is not set (see README, web app setup)")
+    return value
+
+
+def analysed_by(view: ClipView) -> str | None:
+    """Plain-language name of the model that wrote the description."""
+    if view.provider is None:
+        return None
+    if view.provider == "gemini":
+        return "Google Gemini (avanzato)" if "hydrogen" in (view.model or "") else "Google Gemini"
+    if view.provider == "openai_compatible":
+        return "Computer di casa"
+    return view.provider
+
+
+def badges(view: ClipView) -> list[Badge]:
+    desc = view.description or {}
+    out: list[Badge] = []
+    if desc.get("people_count"):
+        out.append(Badge("👤", f"{desc['people_count']} fuori"))
+    if desc.get("people_indoor_visible"):
+        out.append(Badge("🏠", f"{desc['people_indoor_visible']} in casa"))
+    for animal in desc.get("animals") or []:
+        out.append(Badge("🐾", _ANIMALS_IT.get(str(animal), str(animal))))
+    if desc.get("vehicles"):
+        out.append(Badge("🚗", "veicolo"))
+    if desc.get("package"):
+        out.append(Badge("📦", "pacco"))
+    if desc.get("unusual"):
+        out.append(Badge("⚠️", "insolito"))
+    return out
+
+
+def matches_kind(view: ClipView, kind: str | None) -> bool:
+    desc = view.description or {}
+    if kind == "persone":
+        return bool(desc.get("people_count") or desc.get("people_indoor_visible"))
+    if kind == "animali":
+        return bool(desc.get("animals"))
+    if kind == "veicoli":
+        return bool(desc.get("vehicles"))
+    if kind == "notificati":
+        return view.notified
+    return True
+
+
+def day_label(day: date, today: date) -> str:
+    if day == today:
+        return "Oggi"
+    if day == today - timedelta(days=1):
+        return "Ieri"
+    return f"{_WEEKDAYS[day.weekday()].capitalize()} {day.day} {_MONTHS[day.month - 1]}"
+
+
+def safe_next(target: str) -> str:
+    """Only same-site relative paths (no open redirect through //host or /\\host)."""
+    if target.startswith("/") and not target.startswith(("//", "/\\")):
+        return target
+    return "/"
+
+
+def create_app(
+    config: AppConfig,
+    now: Callable[[], datetime] = utc_now,
+) -> FastAPI:
+    web = config.web
+    if web is None:
+        raise ConfigError("the config has no 'web' section")
+    password_hash = _require_env(web.password_hash_env)
+    session_secret = _require_env(web.session_secret_env)
+    vapid_private = os.environ.get(web.vapid_private_key_env)
+    vapid_public = public_key_from_private(vapid_private) if vapid_private else None
+    tz = config.tz
+    db_path = config.paths.db_path
+    archive_dir = config.paths.archive_dir.resolve()
+    limiter = LoginLimiter()
+    templates = Jinja2Templates(directory=HERE / "templates")
+    templates.env.globals.update(title=web.title, kinds=KINDS)
+
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(
+        SessionMiddleware,
+        secret_key=session_secret,
+        session_cookie="blink_session",
+        max_age=web.session_days * 24 * 3600,
+        same_site="lax",
+        https_only=True,
+    )
+    app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
+
+    @app.middleware("http")
+    async def security_headers(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        response: Response = await call_next(request)
+        response.headers["Content-Security-Policy"] = _CSP
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "same-origin"
+        response.headers["X-Frame-Options"] = "DENY"
+        return response
+
+    @contextmanager
+    def database() -> Iterator[Database]:
+        db = Database(db_path)
+        try:
+            yield db
+        finally:
+            db.close()
+
+    def logged_in(request: Request) -> bool:
+        return request.session.get("auth") == "ok"
+
+    def require_login(request: Request) -> None:
+        if not logged_in(request):
+            raise HTTPException(status_code=401)
+
+    def require_api(request: Request) -> None:
+        require_login(request)
+        # A custom header cannot be sent cross-site without a CORS preflight (CSRF guard).
+        if request.headers.get("X-Requested-With") != "fetch":
+            raise HTTPException(status_code=403)
+
+    def login_redirect(request: Request) -> RedirectResponse:
+        target = request.url.path + (f"?{request.url.query}" if request.url.query else "")
+        return RedirectResponse(f"/login?next={quote(target)}", status_code=303)
+
+    def client_key(request: Request) -> str:
+        return request.headers.get("CF-Connecting-IP") or (
+            request.client.host if request.client else "unknown"
+        )
+
+    def local_today() -> date:
+        return now().astimezone(tz).date()
+
+    # --- public ------------------------------------------------------------------
+
+    @app.get("/healthz")
+    def healthz() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/manifest.webmanifest")
+    def manifest() -> JSONResponse:
+        return JSONResponse(
+            {
+                "name": web.title,
+                "short_name": web.title,
+                "start_url": "/",
+                "scope": "/",
+                "display": "standalone",
+                "background_color": "#11151b",
+                "theme_color": "#11151b",
+                "icons": [
+                    {"src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png"},
+                    {"src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png"},
+                    {
+                        "src": "/static/icon-maskable-512.png",
+                        "sizes": "512x512",
+                        "type": "image/png",
+                        "purpose": "maskable",
+                    },
+                ],
+            },
+            media_type="application/manifest+json",
+        )
+
+    @app.get("/sw.js")
+    def service_worker() -> FileResponse:
+        return FileResponse(
+            HERE / "static" / "sw.js",
+            media_type="text/javascript",
+            headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"},
+        )
+
+    @app.get("/login", response_model=None)
+    def login_page(request: Request, next: str = "/") -> Response:
+        if logged_in(request):
+            return RedirectResponse(safe_next(next), status_code=303)
+        return templates.TemplateResponse(
+            request, "login.html", {"next": next, "error": None, "wait": 0}
+        )
+
+    @app.post("/login", response_model=None)
+    def login(request: Request, password: str = Form(...), next: str = Form("/")) -> Response:
+        key = client_key(request)
+        wait = limiter.retry_after(key)
+        if wait > 0:
+            return templates.TemplateResponse(
+                request,
+                "login.html",
+                {"next": next, "error": "Troppi tentativi.", "wait": int(wait) + 1},
+                status_code=429,
+            )
+        if not verify_password(password, password_hash):
+            limiter.failure(key)
+            logger.warning("failed login from %s", key)
+            return templates.TemplateResponse(
+                request,
+                "login.html",
+                {"next": next, "error": "Password errata.", "wait": 0},
+                status_code=401,
+            )
+        limiter.success(key)
+        request.session["auth"] = "ok"
+        return RedirectResponse(safe_next(next), status_code=303)
+
+    @app.post("/logout")
+    def logout(request: Request) -> RedirectResponse:
+        request.session.clear()
+        return RedirectResponse("/login", status_code=303)
+
+    # --- pages -------------------------------------------------------------------
+
+    @app.get("/", response_model=None)
+    def timeline(
+        request: Request,
+        day: str | None = None,
+        camera: str | None = None,
+        kind: str | None = None,
+    ) -> Response:
+        if not logged_in(request):
+            return login_redirect(request)
+        today = local_today()
+        try:
+            selected = date.fromisoformat(day) if day else today
+        except ValueError:
+            selected = today
+        start = datetime.combine(selected, time.min, tz)
+        end = start + timedelta(days=1)
+        kind = kind if kind in KINDS else None
+        with database() as db:
+            views = db.clip_views(start, end, camera or None, limit=web.page_size * 10)
+            cameras = db.cameras()
+        views = [v for v in views if matches_kind(v, kind)]
+
+        def link(**changes: str | None) -> str:
+            params = {"day": selected.isoformat(), "camera": camera, "kind": kind}
+            params.update(changes)
+            query = urlencode({k: v for k, v in params.items() if v})
+            return f"/?{query}" if query else "/"
+
+        return templates.TemplateResponse(
+            request,
+            "timeline.html",
+            {
+                "clips": [(v, v.recorded_at_utc.astimezone(tz), badges(v)) for v in views],
+                "day_label": day_label(selected, today),
+                "prev_link": link(day=(selected - timedelta(days=1)).isoformat()),
+                "next_link": link(day=(selected + timedelta(days=1)).isoformat())
+                if selected < today
+                else None,
+                "today_link": link(day=None) if selected != today else None,
+                "cameras": cameras,
+                "camera": camera,
+                "kind": kind,
+                "link": link,
+                "push_ready": vapid_public is not None,
+            },
+        )
+
+    @app.get("/clip/{clip_id}", response_model=None)
+    def clip_page(request: Request, clip_id: int) -> Response:
+        if not logged_in(request):
+            return login_redirect(request)
+        with database() as db:
+            view = db.clip_view(clip_id)
+        if view is None:
+            raise HTTPException(status_code=404)
+        local = view.recorded_at_utc.astimezone(tz)
+        return templates.TemplateResponse(
+            request,
+            "clip.html",
+            {
+                "clip": view,
+                "local": local,
+                "day_label": day_label(local.date(), local_today()),
+                "badges": badges(view),
+                "analysed_by": analysed_by(view),
+                "back": f"/?day={local.date().isoformat()}",
+            },
+        )
+
+    # --- media ---------------------------------------------------------------------
+
+    def safe_path(path: Path | None) -> Path:
+        if path is None:
+            raise HTTPException(status_code=404)
+        resolved = path.resolve()
+        if not resolved.is_relative_to(archive_dir) or not resolved.is_file():
+            raise HTTPException(status_code=404)
+        return resolved
+
+    @app.get("/media/clip/{clip_id}")
+    def media_clip(request: Request, clip_id: int) -> FileResponse:
+        require_login(request)
+        with database() as db:
+            paths = db.media_paths(clip_id)
+        if paths is None:
+            raise HTTPException(status_code=404)
+        return FileResponse(
+            safe_path(paths[0]),
+            media_type="video/mp4",
+            headers={"Cache-Control": "private, max-age=86400"},
+        )
+
+    @app.get("/media/thumb/{clip_id}")
+    def media_thumb(request: Request, clip_id: int) -> FileResponse:
+        require_login(request)
+        with database() as db:
+            paths = db.media_paths(clip_id)
+        if paths is None:
+            raise HTTPException(status_code=404)
+        return FileResponse(
+            safe_path(paths[1]),
+            media_type="image/jpeg",
+            headers={"Cache-Control": "private, max-age=86400"},
+        )
+
+    # --- push --------------------------------------------------------------------
+
+    @app.get("/api/push/key")
+    def push_key(request: Request) -> dict[str, str | None]:
+        require_api(request)
+        return {"publicKey": vapid_public}
+
+    @app.post("/api/push/subscription")
+    def push_subscribe(request: Request, body: SubscriptionIn) -> dict[str, bool]:
+        require_api(request)
+        p256dh, auth = body.keys.get("p256dh"), body.keys.get("auth")
+        if not body.endpoint.startswith("https://") or not p256dh or not auth:
+            raise HTTPException(status_code=422, detail="invalid subscription")
+        with database() as db:
+            db.add_push_subscription(
+                PushSubscription(body.endpoint, p256dh, auth),
+                request.headers.get("User-Agent"),
+                now(),
+            )
+        return {"ok": True}
+
+    @app.delete("/api/push/subscription")
+    def push_unsubscribe(request: Request, body: SubscriptionIn) -> dict[str, bool]:
+        require_api(request)
+        with database() as db:
+            db.remove_push_subscription(body.endpoint)
+        return {"ok": True}
+
+    @app.post("/api/push/test")
+    def push_test(request: Request) -> dict[str, bool]:
+        require_api(request)
+        try:
+            WebPushNotifier(web, db_path).send(
+                Notification(
+                    title=web.title,
+                    message="Le notifiche funzionano.",
+                    click_url=f"{web.base_url.rstrip('/')}/",
+                )
+            )
+        except NotifyError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        return {"ok": True}
+
+    return app

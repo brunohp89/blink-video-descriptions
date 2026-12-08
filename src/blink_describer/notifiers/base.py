@@ -19,6 +19,7 @@ class Notification:
     priority: int = 3  # 1 (min) .. 5 (max)
     tags: tuple[str, ...] = field(default_factory=tuple)
     click_url: str | None = None
+    image_url: str | None = None  # for channels that fetch the picture themselves
 
 
 class Notifier(Protocol):

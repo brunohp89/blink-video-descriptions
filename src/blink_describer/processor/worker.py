@@ -243,12 +243,18 @@ class Worker:
         priority = 3
         if self._config.ntfy is not None:
             priority = self._config.ntfy.unusual_priority if unusual else self._config.ntfy.priority
+        if unusual:
+            priority = 5
+        web = self._config.web
+        base = web.base_url.rstrip("/") if web is not None else None
         return Notification(
             title=f"{clip.camera or 'Camera'} {local:%H:%M}",
             message=record.summary,
             attachment=clip.thumb_path,
             priority=priority,
             tags=tuple(_REASON_TAGS[r] for r in record.notify_reasons if r in _REASON_TAGS),
+            click_url=f"{base}/clip/{clip.id}" if base else None,
+            image_url=f"{base}/media/thumb/{clip.id}" if base and clip.thumb_path else None,
         )
 
     def _notify(self, job: Job) -> None:

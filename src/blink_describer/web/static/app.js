@@ -1,0 +1,93 @@
+// Service worker registration and push subscription toggle.
+"use strict";
+
+function toast(text) {
+  const el = document.createElement("div");
+  el.className = "toast";
+  el.textContent = text;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 3500);
+}
+
+function keyToBytes(base64url) {
+  const padded = (base64url + "=".repeat((4 - (base64url.length % 4)) % 4))
+    .replace(/-/g, "+").replace(/_/g, "/");
+  return Uint8Array.from(atob(padded), (c) => c.charCodeAt(0));
+}
+
+async function api(method, path, body) {
+  const response = await fetch(path, {
+    method,
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json", "X-Requested-With": "fetch" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!response.ok) throw new Error(`${path}: HTTP ${response.status}`);
+  return response.json();
+}
+
+async function currentSubscription(registration) {
+  return registration.pushManager.getSubscription();
+}
+
+async function setupPush() {
+  const toggle = document.getElementById("push-toggle");
+  const testButton = document.getElementById("push-test");
+  if (!toggle || !("serviceWorker" in navigator) || !("PushManager" in window)) return;
+  const registration = await navigator.serviceWorker.ready;
+  const { publicKey } = await api("GET", "/api/push/key");
+  if (!publicKey) return;
+
+  async function refresh() {
+    const sub = await currentSubscription(registration);
+    const on = Boolean(sub) && Notification.permission === "granted";
+    toggle.classList.toggle("off", !on);
+    toggle.setAttribute("aria-label", on ? "Notifiche attive" : "Attiva notifiche");
+    toggle.title = on ? "Notifiche attive (tocca per disattivare)" : "Attiva notifiche";
+    if (testButton) testButton.hidden = !on;
+    return on;
+  }
+
+  toggle.hidden = false;
+  await refresh();
+  toggle.addEventListener("click", async () => {
+    try {
+      const sub = await currentSubscription(registration);
+      if (sub && Notification.permission === "granted") {
+        await api("DELETE", "/api/push/subscription", sub.toJSON());
+        await sub.unsubscribe();
+        toast("Notifiche disattivate su questo telefono");
+      } else {
+        const permission = await Notification.requestPermission();
+        if (permission !== "granted") {
+          toast("Permesso negato: attivalo dalle impostazioni del telefono");
+          return;
+        }
+        const created = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: keyToBytes(publicKey),
+        });
+        await api("POST", "/api/push/subscription", created.toJSON());
+        toast("Notifiche attive su questo telefono");
+      }
+    } catch (error) {
+      toast("Errore: " + error.message);
+    }
+    await refresh();
+  });
+
+  if (testButton) {
+    testButton.addEventListener("click", async () => {
+      try {
+        await api("POST", "/api/push/test");
+        toast("Notifica di prova inviata");
+      } catch (error) {
+        toast("Errore: " + error.message);
+      }
+    });
+  }
+}
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js", { scope: "/" }).then(setupPush).catch(() => {});
+}

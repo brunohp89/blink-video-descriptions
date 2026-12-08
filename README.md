@@ -10,7 +10,7 @@ The full design, constraints and milestones are in [docs/PROJECT_BRIEF.md](docs/
 |---|---|---|
 | 0a | AI spike: local model (LM Studio) vs Gemini on real clips | **Done** (2026-12-07): chain Qwen3.5-9B > Flash-Lite > Hydrogen |
 | 0b | USB gadget spike: Pi 4 + splitter + SM2 | **In progress**: procedure in [docs/PHASE0B.md](docs/PHASE0B.md) |
-| 1 | MVP pipeline: gadget, ingest, processor, describer chain, push | **In progress**: storage, ingest, worker, service done; web app next |
+| 1 | MVP pipeline + web app with push | **In progress**: code done, install on the Pi and Cloudflare setup pending ([docs/PHASE1.md](docs/PHASE1.md)) |
 | 2 | Viewer PWA, retention | Not started |
 | 3 | `/hint` from notif-control, rules, digest, NL search | Not started |
 
@@ -29,7 +29,8 @@ src/blink_describer/
   storage.py         # SQLite: clips, ingest ledger, job queue, descriptions, notifications
   processor/worker.py  # describe + notify jobs (thumbnail, throttle, chain, policy)
   service.py         # python -m blink_describer: ingest + worker threads (systemd unit in deploy/)
-  notifiers/         # Notifier protocol, ntfy
+  notifiers/         # Notifier protocol: Web Push (default), ntfy
+  web/               # installable web app: clip list, player, descriptions, push
   gpu_agent.py       # runs on the gaming PC: reports GPU load and running games
   gpu_guard.py       # asks the agent before every local LLM call
   evaluation.py      # Phase 0a labels and precision/recall

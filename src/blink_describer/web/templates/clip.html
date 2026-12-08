@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block page_title %}{{ clip.camera or "Camera" }} {{ local.strftime("%H:%M") }} · {{ title }}{% endblock %}
+{% block body %}
+<header class="topbar">
+  <a class="back" href="{{ back }}" aria-label="Indietro">‹ {{ day_label }}</a>
+</header>
+<main class="clip">
+  <video class="player" src="/media/clip/{{ clip.id }}" controls playsinline preload="metadata"
+         {% if clip.has_thumb %}poster="/media/thumb/{{ clip.id }}"{% endif %}></video>
+  <h1 class="clip-title">{{ clip.camera or "Camera" }} · {{ local.strftime("%H:%M:%S") }}</h1>
+  <p class="clip-summary">
+    {% if clip.summary %}{{ clip.summary }}
+    {% elif clip.throttled %}<span class="muted">Non analizzato: tante clip ravvicinate da questa camera.</span>
+    {% else %}<span class="muted">Descrizione in elaborazione…</span>{% endif %}
+  </p>
+  {% if badges %}<div class="badges">{% for b in badges %}<span class="badge">{{ b.icon }} {{ b.label }}</span>{% endfor %}</div>{% endif %}
+  <dl class="details">
+    <dt>Giorno</dt><dd>{{ day_label }}</dd>
+    <dt>Durata</dt><dd>{{ "%.0f"|format(clip.duration_s) }} s</dd>
+    {% if clip.notified %}<dt>Notifica</dt><dd>inviata</dd>{% endif %}
+    {% if analysed_by %}<dt>Descritto da</dt><dd>{{ analysed_by }}</dd>{% endif %}
+  </dl>
+</main>
+{% endblock %}

@@ -146,6 +146,16 @@ throttle:
       window_s: 600
       max_clips: 2
 
+# Installable web app (PWA) on the Pi, published through Cloudflare Tunnel + Access.
+# Secrets (password hash, session secret, VAPID key) go in .env: see docs/PHASE1.md.
+web:
+  base_url: https://blink.example.com   # your Cloudflare hostname
+  host: 127.0.0.1                       # only cloudflared talks to the app
+  port: 8080
+  title: Blink
+  vapid_subject: mailto:you@example.com # contact for the push services (any of your emails)
+  session_days: 90
+
 phase0a:
   backends:
     - lmstudio_pc

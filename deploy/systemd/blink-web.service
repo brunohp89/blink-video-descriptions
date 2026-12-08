@@ -1,0 +1,28 @@
+[Unit]
+Description=Blink web app (PWA) on 127.0.0.1:8080, published by Cloudflare Tunnel
+RequiresMountsFor=/mnt/ssd
+After=network-online.target blink-describer.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Unprivileged user in the 'blink' group: reads the archive, writes the database
+# (push subscriptions). Created as described in docs/PHASE1.md.
+User=blinkweb
+Group=blink
+UMask=0002
+WorkingDirectory=/opt/blink-describer
+# systemd reads the secrets as root and passes them as environment variables,
+# so .env can stay readable by root only.
+EnvironmentFile=/opt/blink-describer/.env
+ExecStart=/opt/blink-describer/.venv/bin/python -m blink_describer.web serve --config /opt/blink-describer/config.yaml
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/mnt/ssd/blink-describer
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

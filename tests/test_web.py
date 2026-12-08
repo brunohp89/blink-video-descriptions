@@ -1,0 +1,250 @@
+from __future__ import annotations
+
+import shutil
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from blink_describer.config import AppConfig, WebConfig, load_config
+from blink_describer.notifiers.base import Notification, NotifyError
+from blink_describer.notifiers.webpush import WebPushNotifier, generate_vapid_keys
+from blink_describer.storage import Database, PushSubscription
+from blink_describer.web.app import create_app, safe_next
+from blink_describer.web.auth import LoginLimiter, hash_password, verify_password
+
+ROOT = Path(__file__).resolve().parents[1]
+NOW = datetime(2026, 12, 8, 2, 0, tzinfo=UTC)  # 21:00 local on Dec 7
+PASSWORD = "correct horse battery staple"
+PRIVATE, PUBLIC = generate_vapid_keys()
+_HASH = hash_password(PASSWORD)
+
+
+def _config(tmp_path: Path) -> AppConfig:
+    config = load_config(ROOT / "config.example.yaml")
+    return config.model_copy(
+        update={
+            "paths": config.paths.model_copy(update={"data_dir": tmp_path / "data"}),
+            "web": WebConfig(base_url="https://blink.test"),
+        }
+    )
+
+
+def _add(
+    db: Database,
+    config: AppConfig,
+    clip: Path,
+    recorded: datetime,
+    desc: dict[str, Any] | None,
+    n: int,
+) -> int:
+    folder = config.paths.archive_dir / "2026" / "12" / "07"
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / f"clip{n}.mp4"
+    shutil.copy2(clip, target)
+    thumb = target.with_suffix(".jpg")
+    thumb.write_bytes(b"\xff\xd8thumb")
+    rel = f"blink/{n}.mp4"
+    db.ledger_observe(rel, 1, 1.0, recorded)
+    clip_id = db.add_clip(
+        camera="Deck",
+        recorded_at_utc=recorded,
+        duration_s=4.0,
+        rel_path=rel,
+        archive_path=target,
+        size_bytes=target.stat().st_size,
+        sha256="x",
+        source="t",
+        now=recorded,
+    )
+    db.set_thumb(clip_id, thumb)
+    if desc is not None:
+        db.add_description(
+            clip_id=clip_id,
+            backend="lite",
+            provider="gemini",
+            model="m",
+            summary=desc["summary"],
+            description=desc,
+            raw_text=None,
+            chain_path="lite:found",
+            throttled=False,
+            latency_ms=1,
+            cost_usd=0.0004,
+            notify=True,
+            notify_reasons=("animals",),
+            now=recorded,
+        )
+    return clip_id
+
+
+@pytest.fixture
+def client(
+    tmp_path: Path, synthetic_clip: Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[TestClient]:
+    monkeypatch.setenv("WEB_PASSWORD_HASH", _HASH)
+    monkeypatch.setenv("WEB_SESSION_SECRET", "s" * 48)
+    monkeypatch.setenv("WEB_VAPID_PRIVATE_KEY", PRIVATE)
+    config = _config(tmp_path)
+    db = Database(config.paths.db_path)
+    dog = {
+        "summary": "Un cane attraversa la terrazza.",
+        "people_count": 0,
+        "people_indoor_visible": 0,
+        "animals": ["dog"],
+        "vehicles": [],
+        "package": False,
+        "unusual": False,
+    }
+    person = {
+        "summary": "Una persona entra nel garage.",
+        "people_count": 1,
+        "people_indoor_visible": 0,
+        "animals": [],
+        "vehicles": [],
+        "package": False,
+        "unusual": False,
+    }
+    _add(db, config, synthetic_clip, NOW - timedelta(minutes=30), dog, 1)
+    _add(db, config, synthetic_clip, NOW - timedelta(minutes=20), person, 2)
+    _add(db, config, synthetic_clip, NOW - timedelta(minutes=10), None, 3)
+    db.close()
+    app = create_app(config, now=lambda: NOW)
+    with TestClient(app, base_url="https://blink.test") as test_client:
+        yield test_client
+
+
+def _login(client: TestClient) -> None:
+    response = client.post(
+        "/login", data={"password": PASSWORD, "next": "/"}, follow_redirects=False
+    )
+    assert response.status_code == 303
+
+
+def test_password_hashing() -> None:
+    assert verify_password(PASSWORD, _HASH)
+    assert not verify_password("wrong", _HASH)
+    assert not verify_password(PASSWORD, "garbage")
+
+
+def test_safe_next() -> None:
+    assert safe_next("/clip/1") == "/clip/1"
+    assert safe_next("//evil.com") == "/"
+    assert safe_next("/\\evil.com") == "/"
+    assert safe_next("https://evil.com") == "/"
+
+
+def test_pages_need_login(client: TestClient) -> None:
+    response = client.get("/clip/1", follow_redirects=False)
+    assert response.status_code == 303 and response.headers["location"] == "/login?next=/clip/1"
+    assert client.get("/media/clip/1").status_code == 401
+    assert client.get("/media/thumb/1").status_code == 401
+    assert client.get("/manifest.webmanifest").status_code == 200
+    assert client.get("/sw.js").headers["Service-Worker-Allowed"] == "/"
+    assert "frame-ancestors 'none'" in client.get("/login").headers["Content-Security-Policy"]
+
+
+def test_login_and_timeline(client: TestClient) -> None:
+    assert client.post("/login", data={"password": "nope"}).status_code == 401
+    _login(client)
+    page = client.get("/").text
+    assert "Un cane attraversa la terrazza." in page
+    assert "Una persona entra nel garage." in page
+    assert "In elaborazione" in page  # clip 3 has no description yet
+    assert "🐾 cane" in page and "Oggi" in page
+    animals = client.get("/?kind=animali").text
+    assert "Un cane attraversa" in animals and "Una persona entra" not in animals
+    yesterday = client.get("/?day=2026-12-06").text
+    assert "Nessun video" in yesterday
+
+
+def test_clip_page_and_media(client: TestClient) -> None:
+    _login(client)
+    page = client.get("/clip/1").text
+    assert 'src="/media/clip/1"' in page and "Un cane attraversa la terrazza." in page
+    assert "Google Gemini" in page
+    video = client.get("/media/clip/1", headers={"Range": "bytes=0-99"})
+    assert video.status_code == 206 and len(video.content) == 100
+    assert client.get("/media/thumb/1").content == b"\xff\xd8thumb"
+    assert client.get("/clip/999").status_code == 404
+
+
+def test_media_outside_archive_is_refused(client: TestClient, tmp_path: Path) -> None:
+    _login(client)
+    db = Database(tmp_path / "data" / "db.sqlite")
+    db._conn.execute("UPDATE clips SET archive_path = '/etc/hostname' WHERE id = 1")
+    db.close()
+    assert client.get("/media/clip/1").status_code == 404
+
+
+def test_login_rate_limit(client: TestClient) -> None:
+    for _ in range(5):
+        client.post("/login", data={"password": "nope"})
+    assert client.post("/login", data={"password": PASSWORD}).status_code == 429
+
+
+def test_push_api(client: TestClient, tmp_path: Path) -> None:
+    _login(client)
+    assert client.get("/api/push/key").status_code == 403  # missing CSRF header
+    headers = {"X-Requested-With": "fetch"}
+    assert client.get("/api/push/key", headers=headers).json() == {"publicKey": PUBLIC}
+    sub = {"endpoint": "https://push.example/abc", "keys": {"p256dh": "k", "auth": "a"}}
+    assert client.post("/api/push/subscription", json=sub, headers=headers).status_code == 200
+    db = Database(tmp_path / "data" / "db.sqlite")
+    assert [s.endpoint for s in db.push_subscriptions()] == ["https://push.example/abc"]
+    bad = {"endpoint": "http://insecure", "keys": {"p256dh": "k", "auth": "a"}}
+    assert client.post("/api/push/subscription", json=bad, headers=headers).status_code == 422
+    assert (
+        client.request("DELETE", "/api/push/subscription", json=sub, headers=headers).status_code
+        == 200
+    )
+    assert db.push_subscriptions() == []
+
+
+def test_limiter_backoff() -> None:
+    limiter = LoginLimiter(max_failures=2, base_block_s=10)
+    limiter.failure("ip", now=0)
+    assert limiter.retry_after("ip", now=0) == 0
+    limiter.failure("ip", now=0)
+    assert limiter.retry_after("ip", now=0) == 10
+    limiter.failure("ip", now=0)
+    assert limiter.retry_after("ip", now=0) == 20
+    limiter.success("ip")
+    assert limiter.retry_after("ip", now=0) == 0
+
+
+class _Response:
+    def __init__(self, status_code: int) -> None:
+        self.status_code = status_code
+
+
+def test_webpush_notifier(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from pywebpush import WebPushException
+
+    monkeypatch.setenv("WEB_VAPID_PRIVATE_KEY", PRIVATE)
+    db_path = tmp_path / "db.sqlite"
+    db = Database(db_path)
+    for endpoint in ("https://push/ok", "https://push/gone"):
+        db.add_push_subscription(PushSubscription(endpoint, "k", "a"), None, NOW)
+    sent: list[dict[str, Any]] = []
+
+    def sender(**kwargs: Any) -> None:
+        if kwargs["subscription_info"]["endpoint"].endswith("gone"):
+            raise WebPushException("gone", response=_Response(410))
+        sent.append(kwargs)
+
+    notifier = WebPushNotifier(WebConfig(), db_path, sender=sender)
+    notifier.send(
+        Notification("Deck 21:00", "Un cervo è in giardino.", click_url="https://b/clip/1")
+    )
+    assert len(sent) == 1 and '"Un cervo è in giardino."' in sent[0]["data"]
+    assert [s.endpoint for s in db.push_subscriptions()] == ["https://push/ok"]
+
+    def failing(**kwargs: Any) -> None:
+        raise WebPushException("boom", response=_Response(500))
+
+    with pytest.raises(NotifyError):
+        WebPushNotifier(WebConfig(), db_path, sender=failing).send(Notification("t", "m"))

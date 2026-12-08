@@ -293,6 +293,8 @@ Done: SQLite storage (`storage.py`), ingest service (`ingest/service.py`: read-o
 
 Decision (2026-12-08): the user-facing side is an installable web app (PWA) for Bruno and his wife (both Android): clip list by day with thumbnails and descriptions, filters, video playback, Web Push for clips that should notify (replacing the ntfy app). Remote access through Cloudflare Tunnel + Cloudflare Access (email one-time code, free up to 50 users, domain ~$11/year): no open router port, works with NordVPN on the phones; the app keeps its own login as a second layer. Trade-off accepted: Cloudflare terminates TLS. A second VPN (Tailscale) conflicted with NordVPN.
 
+Web app (2026-12-08): `blink_describer.web` (FastAPI, server-rendered Jinja2, small vanilla JS, no build step). Timeline by day with thumbnails, descriptions and badges, filters (people, animals, vehicles, notified) and per camera, clip page with video player (HTTP range), Italian UI, light/dark theme, installable (manifest, service worker), Web Push with VAPID (`notifiers/webpush.py`, subscriptions in SQLite, expired ones pruned). Second lock: scrypt password with login rate limiting, signed session cookie (90 days), CSP and anti-CSRF header. Runs as unprivileged `blinkweb` (group `blink`) behind Cloudflare Tunnel; install steps in `docs/PHASE1.md`.
+
 Original Phase 1 plan:
 gadget + ingest + processor + describer chain (LM Studio primary, Gemini Flash-Lite fallback) + ntfy push with thumbnail. Idempotency, retries, structured logging, systemd, health check endpoint.
 

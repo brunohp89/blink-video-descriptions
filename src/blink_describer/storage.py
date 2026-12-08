@@ -73,6 +73,14 @@ CREATE TABLE IF NOT EXISTS descriptions (
 );
 CREATE INDEX IF NOT EXISTS descriptions_clip ON descriptions (clip_id);
 
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+    endpoint TEXT PRIMARY KEY,
+    p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL,
+    user_agent TEXT,
+    created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS notifications (
     id INTEGER PRIMARY KEY,
     clip_id INTEGER NOT NULL REFERENCES clips (id),
@@ -127,6 +135,33 @@ class Job:
     clip_id: int
     kind: str
     attempts: int
+
+
+@dataclass(frozen=True)
+class PushSubscription:
+    endpoint: str
+    p256dh: str
+    auth: str
+
+
+@dataclass(frozen=True)
+class ClipView:
+    """One clip with its latest description, for the web app."""
+
+    id: int
+    camera: str | None
+    recorded_at_utc: datetime
+    duration_s: float
+    has_thumb: bool
+    summary: str | None
+    description: dict[str, Any] | None
+    throttled: bool
+    notified: bool
+    notify_reasons: tuple[str, ...]
+    backend: str | None
+    provider: str | None
+    model: str | None
+    cost_usd: float
 
 
 @dataclass(frozen=True)
@@ -374,3 +409,87 @@ class Database:
             (to_iso(now)[:7],),
         ).fetchone()
         return float(row["total"])
+
+    # --- push subscriptions --------------------------------------------------------
+
+    def add_push_subscription(
+        self, sub: PushSubscription, user_agent: str | None, now: datetime
+    ) -> None:
+        self._conn.execute(
+            "INSERT INTO push_subscriptions (endpoint, p256dh, auth, user_agent, created_at)"
+            " VALUES (?, ?, ?, ?, ?) ON CONFLICT (endpoint) DO UPDATE SET"
+            " p256dh = excluded.p256dh, auth = excluded.auth, user_agent = excluded.user_agent",
+            (sub.endpoint, sub.p256dh, sub.auth, user_agent, to_iso(now)),
+        )
+
+    def remove_push_subscription(self, endpoint: str) -> None:
+        self._conn.execute("DELETE FROM push_subscriptions WHERE endpoint = ?", (endpoint,))
+
+    def push_subscriptions(self) -> list[PushSubscription]:
+        rows = self._conn.execute("SELECT endpoint, p256dh, auth FROM push_subscriptions")
+        return [PushSubscription(r["endpoint"], r["p256dh"], r["auth"]) for r in rows]
+
+    # --- web queries -----------------------------------------------------------------
+
+    _VIEW_SQL = (
+        "SELECT c.id, c.camera, c.recorded_at_utc, c.duration_s, c.thumb_path,"
+        " d.summary, d.description_json, d.throttled, d.notify, d.notify_reasons,"
+        " d.backend, d.provider, d.model, COALESCE(d.cost_usd, 0) AS cost_usd"
+        " FROM clips c LEFT JOIN descriptions d ON d.id ="
+        " (SELECT MAX(id) FROM descriptions WHERE clip_id = c.id)"
+    )
+
+    @staticmethod
+    def _view(row: sqlite3.Row) -> ClipView:
+        return ClipView(
+            id=row["id"],
+            camera=row["camera"],
+            recorded_at_utc=from_iso(row["recorded_at_utc"]),
+            duration_s=row["duration_s"],
+            has_thumb=bool(row["thumb_path"]),
+            summary=row["summary"],
+            description=json.loads(row["description_json"]) if row["description_json"] else None,
+            throttled=bool(row["throttled"]),
+            notified=bool(row["notify"]),
+            notify_reasons=tuple(r for r in (row["notify_reasons"] or "").split(";") if r),
+            backend=row["backend"],
+            provider=row["provider"],
+            model=row["model"],
+            cost_usd=float(row["cost_usd"]),
+        )
+
+    def clip_views(
+        self,
+        start_utc: datetime,
+        end_utc: datetime,
+        camera: str | None = None,
+        limit: int = 500,
+    ) -> list[ClipView]:
+        """Clips recorded in [start, end), newest first."""
+        sql = self._VIEW_SQL + " WHERE c.recorded_at_utc >= ? AND c.recorded_at_utc < ?"
+        params: list[Any] = [to_iso(start_utc), to_iso(end_utc)]
+        if camera:
+            sql += " AND c.camera = ?"
+            params.append(camera)
+        sql += " ORDER BY c.recorded_at_utc DESC, c.id DESC LIMIT ?"
+        params.append(limit)
+        return [self._view(row) for row in self._conn.execute(sql, params)]
+
+    def clip_view(self, clip_id: int) -> ClipView | None:
+        row = self._conn.execute(self._VIEW_SQL + " WHERE c.id = ?", (clip_id,)).fetchone()
+        return None if row is None else self._view(row)
+
+    def cameras(self) -> list[str]:
+        rows = self._conn.execute(
+            "SELECT DISTINCT camera FROM clips WHERE camera IS NOT NULL ORDER BY camera"
+        )
+        return [str(r["camera"]) for r in rows]
+
+    def media_paths(self, clip_id: int) -> tuple[Path, Path | None] | None:
+        row = self._conn.execute(
+            "SELECT archive_path, thumb_path FROM clips WHERE id = ?", (clip_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        thumb = Path(row["thumb_path"]) if row["thumb_path"] else None
+        return Path(row["archive_path"]), thumb

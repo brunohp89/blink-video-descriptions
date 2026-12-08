@@ -12,8 +12,11 @@ WorkingDirectory=/opt/blink-describer
 ExecStart=/opt/blink-describer/.venv/bin/python -m blink_describer --config /opt/blink-describer/config.yaml --env-file /opt/blink-describer/.env
 Restart=on-failure
 RestartSec=10
-# Root is needed to mount the gadget image read-only.
+# Root is needed to mount the gadget image read-only. Files are created group 'blink'
+# and group-writable so the unprivileged web app can share the database.
 User=root
+Group=blink
+UMask=0002
 
 [Install]
 WantedBy=multi-user.target

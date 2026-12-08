@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import signal
 import sys
 import threading
@@ -23,8 +24,9 @@ from blink_describer.config import AppConfig, ConfigError, load_config
 from blink_describer.describers.base import DescriberError
 from blink_describer.describers.factory import build_chain
 from blink_describer.ingest.service import IngestService
-from blink_describer.notifiers.base import Notifier
+from blink_describer.notifiers.base import Notifier, NotifyError
 from blink_describer.notifiers.ntfy import NtfyNotifier
+from blink_describer.notifiers.webpush import WebPushNotifier
 from blink_describer.processor.worker import Worker
 from blink_describer.storage import Database
 
@@ -33,6 +35,11 @@ logger = logging.getLogger("blink_describer")
 
 def build_notifiers(config: AppConfig) -> list[Notifier]:
     notifiers: list[Notifier] = []
+    if config.web is not None:
+        try:
+            notifiers.append(WebPushNotifier(config.web, config.paths.db_path))
+        except NotifyError as exc:
+            logger.error("web push disabled: %s", exc)
     if config.ntfy is not None:
         notifiers.append(NtfyNotifier(config.ntfy))
     return notifiers
@@ -66,7 +73,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     for noisy in ("httpx", "httpx2", "openai", "google_genai"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
-    if args.env_file.exists():
+    # Under systemd the secrets come from EnvironmentFile and .env may be unreadable.
+    if args.env_file.is_file() and os.access(args.env_file, os.R_OK):
         load_dotenv(args.env_file)
     try:
         config = load_config(args.config)

@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block page_title %}Accesso · {{ title }}{% endblock %}
+{% block body %}
+<main class="login">
+  <img src="/static/icon-192.png" alt="" class="login-logo">
+  <h1>{{ title }}</h1>
+  <form method="post" action="/login" class="login-form">
+    <input type="hidden" name="next" value="{{ next }}">
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+    {% if error %}<p class="error">{{ error }}{% if wait %} Riprova tra {{ wait }} secondi.{% endif %}</p>{% endif %}
+    <button type="submit">Entra</button>
+  </form>
+</main>
+{% endblock %}

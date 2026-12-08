@@ -210,6 +210,23 @@ class WorkerConfig(_StrictModel):
     thumbnail_width: int = Field(default=640, ge=160, le=1920)
 
 
+class WebConfig(_StrictModel):
+    """The installable web app (PWA) served by the Pi behind Cloudflare Tunnel + Access."""
+
+    # Public address (Cloudflare hostname), used in notification links.
+    base_url: str = "https://blink.example.com"
+    host: str = "127.0.0.1"  # only cloudflared on the Pi talks to the app
+    port: int = Field(default=8080, ge=1, le=65535)
+    title: str = "Blink"
+    # Secrets in .env: scrypt hash of the app password, cookie signing key, VAPID key.
+    password_hash_env: str = "WEB_PASSWORD_HASH"
+    session_secret_env: str = "WEB_SESSION_SECRET"
+    vapid_private_key_env: str = "WEB_VAPID_PRIVATE_KEY"
+    vapid_subject: str = "mailto:admin@example.com"
+    session_days: int = Field(default=90, ge=1, le=400)
+    page_size: int = Field(default=60, ge=10, le=500)
+
+
 class Phase0aConfig(_StrictModel):
     backends: list[str] = Field(min_length=1)
 
@@ -229,6 +246,7 @@ class AppConfig(_StrictModel):
     ingest: IngestConfig = Field(default_factory=IngestConfig)
     worker: WorkerConfig = Field(default_factory=WorkerConfig)
     ntfy: NtfyConfig | None = None
+    web: WebConfig | None = None
     describers: dict[str, DescriberConfig] = Field(min_length=1)
     phase0a: Phase0aConfig
 
