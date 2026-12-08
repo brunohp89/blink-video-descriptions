@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Operate the Blink services on the Pi. Install once:
+#   sudo install -m 755 /opt/blink-describer/deploy/blinkctl /usr/local/bin/blinkctl
+# Usage: blinkctl status | sudo blinkctl stop | sudo blinkctl start | sudo blinkctl restart | blinkctl logs
+set -euo pipefail
+
+# Start order; stop runs it backwards. The watchdog timer goes down first and up last,
+# otherwise it would restart what you are stopping.
+CHAIN=(blink-gadget.service blink-describer.service blink-web.service)
+SHOWN=(mnt-ssd.mount "${CHAIN[@]}" blink-watchdog.timer cloudflared.service)
+
+need_root() {
+  if [[ $EUID -ne 0 ]]; then
+    echo "Run with sudo: sudo blinkctl $1" >&2
+    exit 1
+  fi
+}
+
+case "${1:-status}" in
+  status)
+    for unit in "${SHOWN[@]}"; do
+      printf '%-26s %s\n' "$unit" "$(systemctl is-active "$unit" || true)"
+    done
+    echo
+    systemctl list-timers blink-watchdog.timer --no-pager | head -2
+    ;;
+  stop)
+    need_root stop
+    systemctl stop blink-watchdog.timer
+    systemctl stop blink-web.service blink-describer.service blink-gadget.service
+    echo "Stopped. The Sync Module has no USB drive now: clips are lost until 'sudo blinkctl start'."
+    ;;
+  start)
+    need_root start
+    systemctl start "${CHAIN[@]}"   # also mounts the SSD
+    systemctl start blink-watchdog.timer
+    "$0" status
+    ;;
+  restart)
+    need_root restart
+    "$0" stop
+    "$0" start
+    ;;
+  logs)
+    exec journalctl -f -u blink-describer -u blink-web -u blink-watchdog -u blink-gadget
+    ;;
+  *)
+    echo "Usage: blinkctl status|stop|start|restart|logs" >&2
+    exit 2
+    ;;
+esac

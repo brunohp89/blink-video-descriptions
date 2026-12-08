@@ -2,8 +2,8 @@
 Description=Blink watchdog: restart the gadget, pipeline and web app if stopped, and tell the phones
 # 'systemctl start' on a stopped unit also remounts the SSD (RequiresMountsFor) once the
 # disk is back, so the chain heals after an SSD dropout, an accidental stop or a crash
-# loop. Push: "Sistema ripristinato" (when, how long) or "Sistema fermo" once if it does
-# not come back. For maintenance, stop the timer first:
+# loop. Push: "Sistema fermo" with instructions if not back within about 30 s, then
+# "Sistema ripristinato" (when, how long). For maintenance, stop the timer first:
 #   sudo systemctl stop blink-watchdog.timer
 # (a future cleanup job that takes the gadget down must do the same).
 
@@ -14,4 +14,4 @@ ExecStart=/opt/blink-describer/.venv/bin/python -m blink_describer.watchdog --co
 # Copy of the push subscriptions, usable while the SSD (and the database) is gone.
 StateDirectory=blink-watchdog
 StateDirectoryMode=0700
-TimeoutStartSec=300
+TimeoutStartSec=120

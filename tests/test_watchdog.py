@@ -16,6 +16,7 @@ from blink_describer.watchdog import (
     Watchdog,
     WatchdogState,
     mount_unit,
+    nothing_to_do,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -67,6 +68,7 @@ class Harness:
         self.systemd = FakeSystemd()
         self.sent: list[Notification] = []
         self.fail = False
+        self.sleeps: list[float] = []
         self.now = T0 + timedelta(minutes=2)
 
     def notifiers(self, subs: Sequence[PushSubscription]) -> Sequence[Notifier]:
@@ -80,6 +82,7 @@ class Harness:
             self.notifiers,
             now=lambda: self.now,
             mount=MOUNT,
+            sleep=self.sleeps.append,
         )
         return dog.run_once()
 
@@ -117,7 +120,11 @@ def test_down_alert_once_then_restored_with_full_duration(tmp_path: Path) -> Non
     assert h.run() == "down"
     h.now += timedelta(minutes=2)
     assert h.run() == "down"
-    assert [n.title for n in h.sent] == ["Sistema fermo"]
+    [alert] = h.sent
+    assert alert.title == "Sistema fermo: serve un intervento"
+    assert "porta USB blu" in alert.message and "alimentazione" in alert.message
+    assert alert.priority == 5 and alert.click_url is None
+    assert sum(h.sleeps) >= 25  # waited for the restart before alerting
     assert not h.config.paths.db_path.exists()
 
     h.systemd.start_works = True
@@ -157,3 +164,22 @@ def test_systemctl_status_parsing(monkeypatch: pytest.MonkeyPatch) -> None:
     assert down.down and down.inactive_since == datetime.fromtimestamp(1796760930, UTC)
     up = Systemctl().status("b.service")
     assert not up.down and up.inactive_since is None
+
+
+def test_fast_path_skips_only_when_all_is_well(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    Database(h.config.paths.db_path).close()
+    assert not nothing_to_do(h.systemd, h.state, h.now)  # no subscription copy yet
+    assert h.run() == "ok"
+    assert nothing_to_do(h.systemd, h.state, h.now)
+    assert not nothing_to_do(h.systemd, h.state, h.now + timedelta(minutes=11))
+    h.systemd.down = {UNITS[1]}
+    assert not nothing_to_do(h.systemd, h.state, h.now)
+
+
+def test_restart_without_ssd_issue_has_reboot_instructions(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    h.systemd.down = {UNITS[1]}
+    h.systemd.start_works = False
+    assert h.run() == "down"
+    assert "sudo reboot" in h.sent[0].message and "SSD" not in h.sent[0].message

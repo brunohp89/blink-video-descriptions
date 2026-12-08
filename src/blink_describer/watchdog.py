@@ -1,12 +1,18 @@
-"""Watchdog run by ``blink-watchdog.timer`` every 2 minutes (as root).
+"""Watchdog run by ``blink-watchdog.timer`` every 15 seconds (as root).
 
 If the gadget, the pipeline or the web app is stopped (typically because the SSD
 dropped out and systemd stopped everything that depends on it), it starts them again,
-which also remounts the SSD once the disk is back, and tells the phones:
+which also remounts the SSD once the disk is back, waits up to 25 s for them, and
+tells the phones:
 
+* "Sistema fermo" once, with what to do, if they are not back by then (so the alert
+  comes about 30 s after the stop, 40 s at worst);
 * "Sistema ripristinato" once everything runs again, with when it stopped and for how
-  long (the clips recorded meanwhile are lost: the Sync Module had no drive);
-* "Sistema fermo" once, if a restart does not work (the disk did not come back).
+  long (the clips recorded meanwhile are lost: the Sync Module had no drive).
+
+Every run first checks the units with ``systemctl`` only; the config and the
+notifiers are loaded only when there is something to do, to keep the 15 s timer cheap
+on the Pi.
 
 The push subscriptions live in the database on the SSD, so the watchdog keeps a copy
 in its state file (``/var/lib/blink-watchdog``, root only) to warn while the SSD is
@@ -24,24 +30,24 @@ import os
 import sqlite3
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
-from dotenv import load_dotenv
-
-from blink_describer.config import AppConfig, ConfigError, load_config
 from blink_describer.notifiers.base import Notification, Notifier, NotifyError
-from blink_describer.notifiers.ntfy import NtfyNotifier
-from blink_describer.notifiers.webpush import WebPushNotifier
 from blink_describer.storage import PushSubscription, from_iso, to_iso
+
+if TYPE_CHECKING:  # heavy imports, loaded only when needed (see main)
+    from blink_describer.config import AppConfig
 
 logger = logging.getLogger("blink_describer.watchdog")
 
 UNITS = ("blink-gadget.service", "blink-describer.service", "blink-web.service")
 DEFAULT_STATE = Path("/var/lib/blink-watchdog/state.json")
+REFRESH_EVERY = timedelta(minutes=10)  # copy of the push subscriptions
 
 
 @dataclass(frozen=True)
@@ -81,10 +87,12 @@ class Systemctl:
         return UnitStatus(unit, values.get("ActiveState", "unknown"), since)
 
     def start(self, units: Sequence[str]) -> bool:
+        # --no-block: a missing disk would hold the mount job for 90 s; the watchdog
+        # polls the state instead and alerts on time.
         try:
             result = subprocess.run(
-                ["systemctl", "start", *units],
-                capture_output=True, text=True, timeout=180, check=False,
+                ["systemctl", "start", "--no-block", *units],
+                capture_output=True, text=True, timeout=30, check=False,
             )  # fmt: skip
         except subprocess.TimeoutExpired:
             logger.error("systemctl start timed out")
@@ -115,6 +123,7 @@ class WatchdogState:
     mount_lost: bool = False
     down_alerted: bool = False
     subscriptions: list[dict[str, str]] = field(default_factory=list)
+    refreshed_at: str | None = None  # last copy of the subscriptions
 
     @classmethod
     def load(cls, path: Path) -> WatchdogState:
@@ -155,6 +164,9 @@ NotifierFactory = Callable[[Sequence[PushSubscription]], Sequence[Notifier]]
 
 
 def build_notifiers(config: AppConfig) -> NotifierFactory:
+    from blink_describer.notifiers.ntfy import NtfyNotifier
+    from blink_describer.notifiers.webpush import WebPushNotifier
+
     def factory(subscriptions: Sequence[PushSubscription]) -> Sequence[Notifier]:
         notifiers: list[Notifier] = []
         if config.web is not None and subscriptions:
@@ -179,6 +191,8 @@ class Watchdog:
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
         units: Sequence[str] = UNITS,
         mount: str | None = None,
+        settle_s: float = 25.0,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self._config = config
         self._systemd = systemd
@@ -187,6 +201,8 @@ class Watchdog:
         self._now = now
         self._units = list(units)
         self._mount = mount or mount_unit(mount_root(config.paths.data_dir))
+        self._settle_s = settle_s
+        self._sleep = sleep
         web = config.web
         self._link = f"{web.base_url.rstrip('/')}/diagnostica" if web is not None else None
 
@@ -202,8 +218,7 @@ class Watchdog:
                 state.outage_start = to_iso(start)
             state.recovered_at = None
             state.mount_lost = state.mount_lost or self._systemd.status(self._mount).down
-            self._systemd.start(self._units)
-            down = [s for s in map(self._systemd.status, self._units) if s.down]
+            down = self._start_and_wait()
             if down:
                 if not state.down_alerted and self._send(state, self._down_message(state)):
                     state.down_alerted = True
@@ -214,14 +229,28 @@ class Watchdog:
         fresh = read_subscriptions(self._config.paths.db_path)
         if fresh is not None:
             state.subscriptions = [asdict(s) for s in fresh]
+            state.refreshed_at = to_iso(now)
         if state.outage_start is None:
             state.save(self._state_path)
             return "ok"
         state.recovered_at = state.recovered_at or to_iso(now)
         if self._send(state, self._restored_message(state)):
-            state = WatchdogState(subscriptions=state.subscriptions)
+            state = WatchdogState(
+                subscriptions=state.subscriptions, refreshed_at=state.refreshed_at
+            )
         state.save(self._state_path)
         return "restored"
+
+    def _start_and_wait(self) -> list[UnitStatus]:
+        """Start the units and poll for up to ``settle_s``; returns those still down."""
+        self._systemd.start(self._units)
+        waited = 0.0
+        while True:
+            down = [s for s in map(self._systemd.status, self._units) if s.down]
+            if not down or waited >= self._settle_s:
+                return down
+            self._sleep(2.0)
+            waited += 2.0
 
     # --- messages ------------------------------------------------------------------
 
@@ -248,16 +277,27 @@ class Watchdog:
 
     def _down_message(self, state: WatchdogState) -> Notification:
         assert state.outage_start is not None
+        if state.mount_lost:
+            steps = (
+                "1) Ricollega il disco Samsung alla porta USB blu del Pi. "
+                '2) Se dopo 1 minuto non arriva "Sistema ripristinato", stacca e '
+                "riattacca l'alimentazione del Pi."
+            )
+        else:
+            steps = (
+                "1) Stacca e riattacca l'alimentazione del Pi (o da terminale: sudo reboot). "
+                "2) Se non basta: journalctl -u blink-describer -n 50"
+            )
         return Notification(
-            title="Sistema fermo",
+            title="Sistema fermo: serve un intervento",
             message=(
-                f"Fermo dalle {self._local(state.outage_start)}{self._cause(state)} e non "
-                "riparte. Riprovo ogni 2 minuti; se non torna, ricollega il disco o "
-                "riavvia il Pi."
+                f"Fermo dalle {self._local(state.outage_start)}{self._cause(state)}, le "
+                f"clip non vengono registrate. {steps} Intanto riprovo da solo."
             ),
             priority=5,
             tags=("rotating_light",),
-            click_url=self._link,
+            # The app is down too: no link, the instructions are in the text.
+            click_url=None,
         )
 
     def _send(self, state: WatchdogState, notification: Notification) -> bool:
@@ -281,6 +321,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--state", type=Path, default=DEFAULT_STATE)
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    systemd = Systemctl()
+    if nothing_to_do(systemd, args.state, datetime.now(UTC)):
+        return 0
+
+    from dotenv import load_dotenv
+
+    from blink_describer.config import ConfigError, load_config
+
     if args.env_file.is_file() and os.access(args.env_file, os.R_OK):
         load_dotenv(args.env_file)
     try:
@@ -288,8 +336,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ConfigError as exc:
         logger.error("%s", exc)
         return 2
-    result = Watchdog(config, Systemctl(), args.state, build_notifiers(config)).run_once()
+    result = Watchdog(config, systemd, args.state, build_notifiers(config)).run_once()
     return 1 if result == "down" else 0
+
+
+def nothing_to_do(systemd: Systemd, state_path: Path, now: datetime) -> bool:
+    """Cheap check: all units up, no outage to report, subscription copy fresh."""
+    state = WatchdogState.load(state_path)
+    if state.outage_start is not None or state.refreshed_at is None:
+        return False
+    if now - from_iso(state.refreshed_at) > REFRESH_EVERY:
+        return False
+    return not any(systemd.status(unit).down for unit in UNITS)
 
 
 if __name__ == "__main__":
