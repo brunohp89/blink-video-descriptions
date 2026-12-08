@@ -4,6 +4,14 @@ Goal: prove that the Sync Module 2 (SM2) accepts the Pi 4 as its Local Storage U
 
 Steps marked **(destructive)** erase data: read them twice.
 
+## Findings so far (2026-12-07)
+
+- **The SM2 accepts the Pi 4 gadget.** With an empty, unpartitioned sparse image the Blink app asked to format the drive and, after the fixes below, formatted it: Local Storage shows "USB drive connected" for 4 cameras.
+- **Cable:** the first USB-C to USB-A cable was charge-only; nothing enumerated. `cat /sys/class/udc/*/state` is the quickest check: `configured` means the SM2 sees the Pi.
+- **Samsung T7 SSD dropped offline under the formatting load** (`device offline error, dev sda`, `JBD2: I/O error`, `USB disconnect`), with no under-voltage (`get_throttled=0x0`). Fixed by disabling UAS for the T7: append `usb-storage.quirks=<VID>:<PID>:u` (from `lsusb`) to `/boot/firmware/cmdline.txt`, reboot, check `dmesg` for "UAS is ignored". After an SSD drop, delete and recreate the backing image before retrying.
+- **Blink app "Codice stato: 0"** during formatting was the visible symptom of the SSD dropping, not an app problem.
+- Raspberry Pi OS must be 64-bit (`dpkg --print-architecture` = `arm64`); on 32-bit, uv picked an armv7 Python without wheels for compiled dependencies.
+
 ## 0. What you need
 
 - Raspberry Pi 4 with Raspberry Pi OS Lite 64-bit on the SD card, network and SSH.
