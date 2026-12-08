@@ -248,3 +248,22 @@ def test_webpush_notifier(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
 
     with pytest.raises(NotifyError):
         WebPushNotifier(WebConfig(), db_path, sender=failing).send(Notification("t", "m"))
+
+
+def test_diagnostics_tab_and_balance(client: TestClient, tmp_path: Path) -> None:
+    assert client.get("/diagnostica", follow_redirects=False).status_code == 303
+    _login(client)
+    page = client.get("/diagnostica?periodo=tutto").text
+    assert "Nessun saldo inserito" in page
+    assert "Google Gemini" in page and "Non analizzate" not in page
+    assert ">2<" in page  # two described clips
+    assert 'class="tab active" href="/diagnostica"' in page
+
+    headers = {"X-Requested-With": "fetch"}
+    assert client.post("/api/balance", json={"amount_usd": 5}).status_code == 403
+    assert client.post("/api/balance", json={"amount_usd": -1}, headers=headers).status_code == 422
+    assert client.post("/api/balance", json={"amount_usd": 0.9}, headers=headers).status_code == 200
+    page = client.get("/diagnostica").text
+    assert "$0.90" in page and "Sotto la soglia" in page
+    assert "Nessuna clip analizzata" not in client.get("/diagnostica?periodo=oggi").text
+    assert client.get("/diagnostica?periodo=boh").status_code == 200  # falls back to month

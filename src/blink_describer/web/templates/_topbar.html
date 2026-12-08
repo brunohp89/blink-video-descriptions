@@ -1,0 +1,8 @@
+<header class="topbar">
+  <h1>{{ title }}</h1>
+  <button id="push-toggle" class="icon-button" type="button" hidden aria-label="Notifiche">🔔</button>
+</header>
+<nav class="tabs" aria-label="Sezioni">
+  <a class="tab{% if tab == 'video' %} active{% endif %}" href="/">Video</a>
+  <a class="tab{% if tab == 'diagnostica' %} active{% endif %}" href="/diagnostica">Diagnostica</a>
+</nav>

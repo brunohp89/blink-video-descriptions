@@ -59,6 +59,15 @@ class ChainResult:
         return sum(step.result.cost_usd for step in self.steps if step.result is not None)
 
     @property
+    def errors(self) -> tuple[str, ...]:
+        """Provider and output errors of the describers that ran."""
+        return tuple(
+            step.result.error
+            for step in self.steps
+            if step.result is not None and step.result.error
+        )
+
+    @property
     def path(self) -> str:
         """Compact trail, e.g. ``lmstudio_pc:quiet > gemini_flash_lite_video:found``."""
         return " > ".join(f"{step.backend}:{step.note}" for step in self.steps)

@@ -29,6 +29,9 @@ cloud:
   # Set to true only after checking that GEMINI_API_KEY belongs to a billing-enabled
   # (paid tier) project. Free-tier inputs may be used to improve Google products.
   paid_tier_confirmed: false
+  # Push alert when the estimated Gemini prepay balance falls below this (USD). Enter
+  # the balance shown in AI Studio > Billing in the web app's Diagnostica tab.
+  low_balance_alert_usd: 1.0
 
 # When a clip triggers a push notification (used by the pipeline, and reported in the
 # Phase 0a CSV as the "notify" column).

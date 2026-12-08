@@ -89,6 +89,19 @@ CREATE TABLE IF NOT EXISTS notifications (
     title TEXT NOT NULL,
     message TEXT NOT NULL
 );
+
+-- Gemini prepay balance as read by the user in AI Studio (no API exposes it).
+CREATE TABLE IF NOT EXISTS balance_snapshots (
+    id INTEGER PRIMARY KEY,
+    amount_usd REAL NOT NULL,
+    recorded_at TEXT NOT NULL
+);
+
+-- Small key/value state (e.g. which balance snapshot already raised an alert).
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 """
 
 
@@ -162,6 +175,31 @@ class ClipView:
     provider: str | None
     model: str | None
     cost_usd: float
+
+
+@dataclass(frozen=True)
+class BalanceSnapshot:
+    id: int
+    amount_usd: float
+    recorded_at: datetime
+
+
+@dataclass(frozen=True)
+class ModelUsage:
+    """Clips whose final description came from one model, with the chain's cost."""
+
+    provider: str | None  # None: clip stored without a description (throttled)
+    model: str | None
+    clips: int
+    cost_usd: float
+
+
+@dataclass(frozen=True)
+class QueueStats:
+    pending: int
+    running: int
+    dead: int
+    last_error: str | None  # of the most recently failed job
 
 
 @dataclass(frozen=True)
@@ -410,6 +448,101 @@ class Database:
         ).fetchone()
         return float(row["total"])
 
+    def cost_since(self, start_utc: datetime) -> float:
+        row = self._conn.execute(
+            "SELECT COALESCE(SUM(cost_usd), 0) AS total FROM descriptions WHERE created_at >= ?",
+            (to_iso(start_utc),),
+        ).fetchone()
+        return float(row["total"])
+
+    # --- diagnostics -----------------------------------------------------------------
+
+    def usage_by_model(self, start_utc: datetime | None = None) -> list[ModelUsage]:
+        """Descriptions per final model since ``start_utc`` (all time when None).
+
+        The cost of a row is the whole chain's cost for those clips: a clip finished by
+        the stronger model also paid for the cheaper attempts before it.
+        """
+        sql = (
+            "SELECT provider, model, COUNT(*) AS clips, COALESCE(SUM(cost_usd), 0) AS cost"
+            " FROM descriptions"
+        )
+        params: list[Any] = []
+        if start_utc is not None:
+            sql += " WHERE created_at >= ?"
+            params.append(to_iso(start_utc))
+        sql += " GROUP BY provider, model ORDER BY clips DESC, provider, model"
+        return [
+            ModelUsage(r["provider"], r["model"], int(r["clips"]), float(r["cost"]))
+            for r in self._conn.execute(sql, params)
+        ]
+
+    def count_chain_note(self, note: str, start_utc: datetime | None = None) -> int:
+        """Descriptions whose chain trail contains ``:<note>`` (e.g. ``unavailable``)."""
+        sql = "SELECT COUNT(*) AS n FROM descriptions WHERE chain_path LIKE ?"
+        params: list[Any] = [f"%:{note}%"]
+        if start_utc is not None:
+            sql += " AND created_at >= ?"
+            params.append(to_iso(start_utc))
+        return int(self._conn.execute(sql, params).fetchone()["n"])
+
+    def queue_stats(self) -> QueueStats:
+        counts = {
+            r["status"]: int(r["n"])
+            for r in self._conn.execute("SELECT status, COUNT(*) AS n FROM jobs GROUP BY status")
+        }
+        row = self._conn.execute(
+            "SELECT last_error FROM jobs WHERE last_error IS NOT NULL"
+            " ORDER BY updated_at DESC LIMIT 1"
+        ).fetchone()
+        return QueueStats(
+            pending=counts.get("pending", 0),
+            running=counts.get("running", 0),
+            dead=counts.get("dead", 0),
+            last_error=row["last_error"] if row else None,
+        )
+
+    def last_clip_at(self) -> datetime | None:
+        row = self._conn.execute("SELECT MAX(recorded_at_utc) AS t FROM clips").fetchone()
+        return from_iso(row["t"]) if row["t"] else None
+
+    def notification_count(self, start_utc: datetime | None = None) -> int:
+        """Notified clips (one per clip, whatever the number of channels)."""
+        sql = "SELECT COUNT(DISTINCT clip_id) AS n FROM notifications"
+        params: list[Any] = []
+        if start_utc is not None:
+            sql += " WHERE sent_at >= ?"
+            params.append(to_iso(start_utc))
+        return int(self._conn.execute(sql, params).fetchone()["n"])
+
+    # --- Gemini balance and settings -------------------------------------------------
+
+    def add_balance(self, amount_usd: float, now: datetime) -> int:
+        cur = self._conn.execute(
+            "INSERT INTO balance_snapshots (amount_usd, recorded_at) VALUES (?, ?)",
+            (amount_usd, to_iso(now)),
+        )
+        return int(cur.lastrowid or 0)
+
+    def latest_balance(self) -> BalanceSnapshot | None:
+        row = self._conn.execute(
+            "SELECT * FROM balance_snapshots ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        if row is None:
+            return None
+        return BalanceSnapshot(row["id"], float(row["amount_usd"]), from_iso(row["recorded_at"]))
+
+    def get_setting(self, key: str) -> str | None:
+        row = self._conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+        return None if row is None else str(row["value"])
+
+    def set_setting(self, key: str, value: str) -> None:
+        self._conn.execute(
+            "INSERT INTO settings (key, value) VALUES (?, ?)"
+            " ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            (key, value),
+        )
+
     # --- push subscriptions --------------------------------------------------------
 
     def add_push_subscription(
@@ -424,6 +557,11 @@ class Database:
 
     def remove_push_subscription(self, endpoint: str) -> None:
         self._conn.execute("DELETE FROM push_subscriptions WHERE endpoint = ?", (endpoint,))
+
+    def push_subscription_count(self) -> int:
+        return int(
+            self._conn.execute("SELECT COUNT(*) AS n FROM push_subscriptions").fetchone()["n"]
+        )
 
     def push_subscriptions(self) -> list[PushSubscription]:
         rows = self._conn.execute("SELECT endpoint, p256dh, auth FROM push_subscriptions")

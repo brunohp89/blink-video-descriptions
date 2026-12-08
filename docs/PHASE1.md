@@ -112,3 +112,16 @@ Open `https://blink.<domain>` in Chrome, log in to Cloudflare (email code) and t
 app (password), then Chrome menu > **Add to home screen** (or "Install app"). Open the
 app from the new icon and tap the bell to enable notifications; "Invia notifica di
 prova" at the bottom checks delivery.
+
+## 8. Diagnostics tab and Gemini credit
+
+The app's **Diagnostica** tab shows clips per model (today, 7 days, this month, all
+time) with their cost, the queue (pending, failed jobs, last error), the last clip
+received, notifications sent and how many phones have push enabled.
+
+Google exposes the Gemini API prepay balance only in AI Studio > Billing, with no API
+to read it. After each top-up, type the balance shown there into the tab: the app
+subtracts the estimated spend since then. A push alert goes out once when the estimate
+drops below `cloud.low_balance_alert_usd` (default $1; a new entry re-arms it), and at
+most once a day when Gemini refuses requests for exhausted credit (HTTP 402). The spend
+is estimated from token counts, so re-enter the real balance now and then.

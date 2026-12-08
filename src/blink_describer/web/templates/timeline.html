@@ -1,9 +1,6 @@
 {% extends "base.html" %}
 {% block body %}
-<header class="topbar">
-  <h1>{{ title }}</h1>
-  <button id="push-toggle" class="icon-button" type="button" hidden aria-label="Notifiche">🔔</button>
-</header>
+{% include "_topbar.html" %}
 
 <nav class="day-nav" aria-label="Giorno">
   <a class="arrow" href="{{ prev_link }}" aria-label="Giorno precedente">‹</a>

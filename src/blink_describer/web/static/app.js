@@ -88,6 +88,27 @@ async function setupPush() {
   }
 }
 
+function setupBalanceForm() {
+  const form = document.getElementById("balance-form");
+  if (!form) return;
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const amount = Number.parseFloat(form.elements.amount.value.replace(",", "."));
+    if (!Number.isFinite(amount) || amount < 0) {
+      toast("Importo non valido");
+      return;
+    }
+    try {
+      await api("POST", "/api/balance", { amount_usd: amount });
+      window.location.reload();
+    } catch (error) {
+      toast("Errore: " + error.message);
+    }
+  });
+}
+
+setupBalanceForm();
+
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/sw.js", { scope: "/" }).then(setupPush).catch(() => {});
 }

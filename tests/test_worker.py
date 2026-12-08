@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import shutil
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
 from blink_describer.config import AppConfig, ThrottleConfig, WorkerConfig, load_config
+from blink_describer.describers.base import DescribeRequest, DescribeResult
 from blink_describer.describers.chain import DescriberChain
 from blink_describer.notifiers.base import Notification, NotifyError
 from blink_describer.processor.worker import Worker
@@ -171,3 +172,23 @@ def test_throttle_all_stores_without_description(
     record = db.latest_description(second)
     assert record is not None and record.throttled and record.summary is None
     assert len(local.calls) == 1
+
+
+class _CreditExhausted(FakeDescriber):
+    def describe(self, request: DescribeRequest) -> DescribeResult:
+        result = super().describe(request)
+        return replace(result, error="provider error: ClientError 402: Payment Required")
+
+
+def test_exhausted_credit_alerts_even_when_the_job_fails(
+    tmp_path: Path, synthetic_clip: Path
+) -> None:
+    db = Database(tmp_path / "db.sqlite")
+    clip_id = _add_clip(db, tmp_path, synthetic_clip, RECORDED)
+    notifier = FakeNotifier()
+    lite = _CreditExhausted("lite", None)
+    worker = _worker(_config(), db, [lite], notifier, RECORDED + timedelta(seconds=25))
+
+    assert worker.run_once()
+    assert db.job_status(clip_id, "describe") == "pending"  # retried later
+    assert [n.title for n in notifier.sent] == ["Credito Gemini esaurito"]

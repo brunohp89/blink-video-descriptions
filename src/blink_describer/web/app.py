@@ -14,7 +14,7 @@ import os
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, tzinfo
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
@@ -22,9 +22,10 @@ from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.middleware.sessions import SessionMiddleware
 
+from blink_describer.billing import estimate_balance
 from blink_describer.config import AppConfig, ConfigError
 from blink_describer.notifiers.base import Notification, NotifyError
 from blink_describer.notifiers.webpush import WebPushNotifier, public_key_from_private
@@ -58,9 +59,21 @@ _CSP = (
 )
 
 
+PERIODS = {
+    "oggi": "Oggi",
+    "7giorni": "7 giorni",
+    "mese": "Questo mese",
+    "tutto": "Sempre",
+}
+
+
 class SubscriptionIn(BaseModel):
     endpoint: str
     keys: dict[str, str]
+
+
+class BalanceIn(BaseModel):
+    amount_usd: float = Field(ge=0, le=100_000)
 
 
 @dataclass(frozen=True)
@@ -76,15 +89,33 @@ def _require_env(name: str) -> str:
     return value
 
 
+def model_label(provider: str | None, model: str | None) -> str | None:
+    """Plain-language name of a describer model."""
+    if provider is None:
+        return None
+    if provider == "gemini":
+        return "Google Gemini (avanzato)" if "hydrogen" in (model or "") else "Google Gemini"
+    if provider == "openai_compatible":
+        return "Computer di casa"
+    return provider
+
+
 def analysed_by(view: ClipView) -> str | None:
     """Plain-language name of the model that wrote the description."""
-    if view.provider is None:
+    return model_label(view.provider, view.model)
+
+
+def period_start(period: str, today: date, tz: tzinfo) -> datetime | None:
+    """Start (local midnight) of a diagnostics period; None means all time."""
+    if period == "oggi":
+        first = today
+    elif period == "7giorni":
+        first = today - timedelta(days=6)
+    elif period == "mese":
+        first = today.replace(day=1)
+    else:
         return None
-    if view.provider == "gemini":
-        return "Google Gemini (avanzato)" if "hydrogen" in (view.model or "") else "Google Gemini"
-    if view.provider == "openai_compatible":
-        return "Computer di casa"
-    return view.provider
+    return datetime.combine(first, time.min, tz)
 
 
 def badges(view: ClipView) -> list[Badge]:
@@ -328,6 +359,7 @@ def create_app(
                 "kind": kind,
                 "link": link,
                 "push_ready": vapid_public is not None,
+                "tab": "video",
             },
         )
 
@@ -350,6 +382,48 @@ def create_app(
                 "badges": badges(view),
                 "analysed_by": analysed_by(view),
                 "back": f"/?day={local.date().isoformat()}",
+            },
+        )
+
+    @app.get("/diagnostica", response_model=None)
+    def diagnostics(request: Request, periodo: str = "mese") -> Response:
+        if not logged_in(request):
+            return login_redirect(request)
+        period = periodo if periodo in PERIODS else "mese"
+        today = local_today()
+        start = period_start(period, today, tz)
+        with database() as db:
+            usage = db.usage_by_model(start)
+            local_skipped = db.count_chain_note("unavailable", start)
+            notified = db.notification_count(start)
+            queue = db.queue_stats()
+            last_clip = db.last_clip_at()
+            phones = db.push_subscription_count()
+            estimate = estimate_balance(db)
+            month_cost = db.monthly_cost(now())
+        rows = [
+            (model_label(u.provider, u.model) or "Non analizzate (tante clip ravvicinate)", u)
+            for u in usage
+        ]
+        return templates.TemplateResponse(
+            request,
+            "diagnostics.html",
+            {
+                "tab": "diagnostica",
+                "periods": PERIODS,
+                "period": period,
+                "rows": rows,
+                "total_clips": sum(u.clips for u in usage),
+                "total_cost": sum(u.cost_usd for u in usage),
+                "local_skipped": local_skipped,
+                "notified": notified,
+                "queue": queue,
+                "last_clip": last_clip.astimezone(tz) if last_clip else None,
+                "phones": phones,
+                "estimate": estimate,
+                "entered_local": estimate.entered_at.astimezone(tz) if estimate else None,
+                "threshold": config.cloud.low_balance_alert_usd,
+                "month_cost": month_cost,
             },
         )
 
@@ -415,6 +489,13 @@ def create_app(
         require_api(request)
         with database() as db:
             db.remove_push_subscription(body.endpoint)
+        return {"ok": True}
+
+    @app.post("/api/balance")
+    def set_balance(request: Request, body: BalanceIn) -> dict[str, bool]:
+        require_api(request)
+        with database() as db:
+            db.add_balance(round(body.amount_usd, 2), now())
         return {"ok": True}
 
     @app.post("/api/push/test")

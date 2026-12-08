@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block page_title %}Diagnostica · {{ title }}{% endblock %}
+{% block body %}
+{% include "_topbar.html" %}
+
+<main class="diag">
+  <section class="panel">
+    <h2>Credito Gemini</h2>
+    {% if estimate %}
+    {% set low = estimate.remaining_usd < threshold %}
+    <p class="big{% if low %} warn{% endif %}">${{ "%.2f"|format(estimate.remaining_usd if estimate.remaining_usd > 0 else 0) }}</p>
+    <p class="muted small">
+      Stima: ${{ "%.2f"|format(estimate.entered_usd) }} inseriti il {{ entered_local.strftime("%d/%m/%Y %H:%M") }},
+      meno ${{ "%.2f"|format(estimate.spent_since_usd) }} spesi da allora.
+      {% if low %}<br><strong>Sotto la soglia di avviso (${{ "%.2f"|format(threshold) }}): ricarica da AI Studio.</strong>{% endif %}
+    </p>
+    {% else %}
+    <p class="muted">Nessun saldo inserito.</p>
+    {% endif %}
+    <form id="balance-form" class="inline-form">
+      <label for="balance-amount">Saldo attuale in AI Studio ($)</label>
+      <div class="row">
+        <input id="balance-amount" name="amount" type="number" inputmode="decimal" step="0.01" min="0" required placeholder="es. 10.00">
+        <button type="submit">Salva</button>
+      </div>
+    </form>
+    <p class="muted small">
+      Google non permette di leggere il saldo in automatico: copialo da AI Studio → Billing
+      dopo ogni ricarica. La spesa è stimata dai token e può scostarsi di qualche centesimo.
+      Avviso push sotto ${{ "%.2f"|format(threshold) }}, e subito se Google rifiuta per credito esaurito.
+    </p>
+  </section>
+
+  <section class="panel">
+    <h2>Analisi per modello</h2>
+    <nav class="chips flush" aria-label="Periodo">
+      {% for key, label in periods.items() %}
+      <a class="chip small{% if period == key %} active{% endif %}" href="/diagnostica?periodo={{ key }}">{{ label }}</a>
+      {% endfor %}
+    </nav>
+    {% if rows %}
+    <table class="stats">
+      <thead><tr><th>Modello</th><th class="num">Clip</th><th class="num">Costo</th></tr></thead>
+      <tbody>
+        {% for label, u in rows %}
+        <tr>
+          <td>{{ label }}{% if u.model %}<div class="muted small">{{ u.model }}</div>{% endif %}</td>
+          <td class="num">{{ u.clips }}</td>
+          <td class="num">${{ "%.3f"|format(u.cost_usd) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot><tr><th>Totale</th><th class="num">{{ total_clips }}</th><th class="num">${{ "%.3f"|format(total_cost) }}</th></tr></tfoot>
+    </table>
+    <p class="muted small">
+      Ogni clip è contata sul modello che ha scritto la descrizione finale; il costo include
+      anche i tentativi dei modelli più economici prima di lui.
+      Clip analizzate senza il computer di casa (spento o occupato): {{ local_skipped }}.
+    </p>
+    {% else %}
+    <p class="muted">Nessuna clip analizzata in questo periodo.</p>
+    {% endif %}
+  </section>
+
+  <section class="panel">
+    <h2>Stato</h2>
+    <dl class="details flush">
+      <dt>Ultima clip</dt><dd>{% if last_clip %}{{ last_clip.strftime("%d/%m %H:%M") }}{% else %}nessuna{% endif %}</dd>
+      <dt>Notifiche inviate</dt><dd>{{ notified }} ({{ periods[period]|lower }})</dd>
+      <dt>Spesa del mese</dt><dd>${{ "%.2f"|format(month_cost) }}</dd>
+      <dt>In coda</dt><dd>{{ queue.pending + queue.running }}</dd>
+      <dt>Falliti</dt><dd>{{ queue.dead }}</dd>
+      <dt>Telefoni con notifiche</dt><dd>{{ phones }}</dd>
+    </dl>
+    {% if queue.last_error %}<p class="muted small">Ultimo errore: {{ queue.last_error[:300] }}</p>{% endif %}
+  </section>
+</main>
+{% endblock %}

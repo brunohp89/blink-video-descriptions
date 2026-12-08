@@ -16,6 +16,7 @@ import time
 from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
 
+from blink_describer.billing import BalanceMonitor
 from blink_describer.config import AppConfig
 from blink_describer.describers.base import DescribeRequest
 from blink_describer.describers.chain import DescriberChain
@@ -60,6 +61,7 @@ class Worker:
         self._notifiers = list(notifiers)
         self._throttle = throttle or ClipThrottle(config.throttle)
         self._now = now
+        self._balance = BalanceMonitor(config, db, self._notifiers)
         # Throttle decisions per clip, so a retried job does not count twice.
         self._decisions: dict[int, ThrottleDecision] = {}
 
@@ -166,6 +168,7 @@ class Worker:
             keyframes=self._keyframes(clip, allow_cloud=not throttled),
         )
         result = self._chain.describe(request, allow_cloud=not throttled)
+        self._check_balance(result.errors)
         final = result.final
         if final is None or final.description is None:
             if throttled:
@@ -212,6 +215,13 @@ class Worker:
         )
         if notify and self._notifiers:
             self._db.enqueue(clip.id, "notify", now)
+
+    def _check_balance(self, errors: Sequence[str]) -> None:
+        # Alerts must never fail or retry the clip's job.
+        try:
+            self._balance.check(errors, self._now())
+        except Exception:
+            logger.exception("balance check failed")
 
     def _store_without_description(self, clip_id: int, path: str, now: datetime) -> None:
         self._db.add_description(

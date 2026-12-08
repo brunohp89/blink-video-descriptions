@@ -106,6 +106,10 @@ class CloudConfig(_StrictModel):
     # Home footage is personal data: cloud describers refuse to run until the user
     # confirms the API key belongs to a paid (billing-enabled) project.
     paid_tier_confirmed: bool = False
+    # Push alert when the estimated Gemini prepay balance drops below this (USD).
+    # Google offers no API to read the balance: the user enters it in the web app's
+    # diagnostics tab after each top-up and the spend since then is subtracted.
+    low_balance_alert_usd: float = Field(default=1.0, ge=0)
 
 
 class NotificationPolicyConfig(_StrictModel):
