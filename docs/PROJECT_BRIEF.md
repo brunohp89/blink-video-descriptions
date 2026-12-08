@@ -276,7 +276,9 @@ Step-by-step procedure, safety checks and go/no-go criteria: `docs/PHASE0B.md`. 
 
 Throttle (decided 2026-12-07): per camera, a window opens at the first clip and lasts `window_s` (default 600 s); only the first `max_clips` (default 3, Deck 2) are sent to paid describers, the rest are archived and can still use the free local model. Implemented in `rules/throttle.py`, enforced by `DescriberChain.describe(allow_cloud=False)`; wiring into the processor is Phase 1.
 
-2026-12-07: the SM2 accepts the Pi 4 gadget and formatted the backing image from the Blink app (4 cameras on Local Storage). Needed a data-capable cable and the UAS quirk for the Samsung T7 SSD, which went offline under write load. Clip path format and UTC times confirmed; clips readable on the Pi 18-21 s after recording start. Next: robustness tests. Details in `docs/PHASE0B.md`.
+2026-12-07: the SM2 accepts the Pi 4 gadget and formatted the backing image from the Blink app (4 cameras on Local Storage). Needed a data-capable cable and the UAS quirk for the Samsung T7 SSD, which went offline under write load. Clip path format and UTC times confirmed; clips readable on the Pi 18-21 s after recording start. Robustness so far: Pi reboot and gadget down/up passed. Clips recorded while the gadget is down are lost (the SM2 does not buffer them).
+
+Cleanup policy (revised 2026-12-08, consequence of the above): clips are small (0.1-1.2 MB each in Phase 0a), so at ~50 clips/day a 16 GB image lasts months. Cleanup runs only when the image is above a usage threshold (e.g. 70%), at night (04:00), and is postponed if any camera recorded in the last few minutes; the gadget-down window covers only the deletes and the `fsck.exfat -n` check (seconds), and an alert is sent if it lasts longer than a minute. Remaining 0b tests: SM2 power cycle, cleanup cycle, 24 h soak. Details in `docs/PHASE0B.md`.
 
 Original 0b plan:
 1. Prepare the Pi 4: OS update, SSD mounted, `dwc2` overlay, gadget script.
