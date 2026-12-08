@@ -10,6 +10,8 @@ Steps marked **(destructive)** erase data: read them twice.
 - **Cable:** the first USB-C to USB-A cable was charge-only; nothing enumerated. `cat /sys/class/udc/*/state` is the quickest check: `configured` means the SM2 sees the Pi.
 - **Samsung T7 SSD dropped offline under the formatting load** (`device offline error, dev sda`, `JBD2: I/O error`, `USB disconnect`), with no under-voltage (`get_throttled=0x0`). Fixed by disabling UAS for the T7: append `usb-storage.quirks=<VID>:<PID>:u` (from `lsusb`) to `/boot/firmware/cmdline.txt`, reboot, check `dmesg` for "UAS is ignored". After an SSD drop, delete and recreate the backing image before retrying.
 - **Blink app "Codice stato: 0"** during formatting was the visible symptom of the SSD dropping, not an app problem.
+- **Clip path format and UTC confirmed** on real clips: `blink/26-12/26-12-08/01-27-06_Garage_001.mp4` was recorded at 20:27 local time (EST), so file names carry UTC; sequence numbers restart at 001 on a new drive.
+- **Latency (2 clips, Garage, 3 s scan interval):** clip first visible 15-17 s after the recording start, complete and readable (`STABLE`) 18.5-21 s after it, i.e. 13-17 s after the clip ends. The SM2 writes each clip after it finishes recording. Well under the 60 s criterion.
 - Raspberry Pi OS must be 64-bit (`dpkg --print-architecture` = `arm64`); on 32-bit, uv picked an armv7 Python without wheels for compiled dependencies.
 
 ## 0. What you need
