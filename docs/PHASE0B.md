@@ -14,6 +14,8 @@ Steps marked **(destructive)** erase data: read them twice.
 - **Latency (2 clips, Garage, 3 s scan interval):** clip first visible 15-17 s after the recording start, complete and readable (`STABLE`) 18.5-21 s after it, i.e. 13-17 s after the clip ends. The SM2 writes each clip after it finishes recording. Well under the 60 s criterion.
 - **Robustness, Pi reboot: passed** (2026-12-08). With `blink-gadget.service` enabled, the gadget came back by itself after `sudo reboot`; the Blink app showed the drive connected without a format prompt and new clips arrived.
 - **Robustness, gadget down/up: passed** (2026-12-08). After `gadget down`, 30 s, `gadget up`, the SM2 saw the drive again without a format prompt and new clips arrived. While the gadget was down the Blink app showed "Insert USB drive", exactly as with no drive plugged in. **Clips recorded while the gadget is down are lost**: tested by triggering a camera during a 1-minute `gadget down`; the clip never appeared after `gadget up`. The SM2 does not buffer them.
+- **Robustness, SM2 power cycle: passed** (2026-12-08). After 10 s without power the SM2 came back with the drive connected, no format prompt, new clips arriving.
+- **Robustness, cleanup cycle: passed** (2026-12-08). `gadget down`, read-write loop mount, one clip deleted, `fsck.exfat -n`, `gadget up`: no format prompt, the deleted clip disappeared from the app, new clips arrived. Stop the monitor before writing to the image.
 - Raspberry Pi OS must be 64-bit (`dpkg --print-architecture` = `arm64`); on 32-bit, uv picked an armv7 Python without wheels for compiled dependencies.
 
 ## 0. What you need
