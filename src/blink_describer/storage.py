@@ -458,31 +458,40 @@ class Database:
     # --- diagnostics -----------------------------------------------------------------
 
     def usage_by_model(self, start_utc: datetime | None = None) -> list[ModelUsage]:
-        """Descriptions per final model since ``start_utc`` (all time when None).
+        """Clips recorded since ``start_utc`` (all time when None) per final model.
 
-        The cost of a row is the whole chain's cost for those clips: a clip finished by
-        the stronger model also paid for the cheaper attempts before it.
+        Grouped by recording time, like the timeline, not by when the description was
+        written (a backlog described today still counts on the day it was recorded).
+        One row per clip: its latest description. The cost of a row is the whole
+        chain's cost for those clips: a clip finished by the stronger model also paid
+        for the cheaper attempts before it.
         """
         sql = (
-            "SELECT provider, model, COUNT(*) AS clips, COALESCE(SUM(cost_usd), 0) AS cost"
-            " FROM descriptions"
+            "SELECT d.provider, d.model, COUNT(*) AS clips,"
+            " COALESCE(SUM(d.cost_usd), 0) AS cost"
+            " FROM clips c JOIN descriptions d ON d.id ="
+            " (SELECT MAX(id) FROM descriptions WHERE clip_id = c.id)"
         )
         params: list[Any] = []
         if start_utc is not None:
-            sql += " WHERE created_at >= ?"
+            sql += " WHERE c.recorded_at_utc >= ?"
             params.append(to_iso(start_utc))
-        sql += " GROUP BY provider, model ORDER BY clips DESC, provider, model"
+        sql += " GROUP BY d.provider, d.model ORDER BY clips DESC, d.provider, d.model"
         return [
             ModelUsage(r["provider"], r["model"], int(r["clips"]), float(r["cost"]))
             for r in self._conn.execute(sql, params)
         ]
 
     def count_chain_note(self, note: str, start_utc: datetime | None = None) -> int:
-        """Descriptions whose chain trail contains ``:<note>`` (e.g. ``unavailable``)."""
-        sql = "SELECT COUNT(*) AS n FROM descriptions WHERE chain_path LIKE ?"
+        """Clips recorded since ``start_utc`` whose latest chain trail has ``:<note>``."""
+        sql = (
+            "SELECT COUNT(*) AS n FROM clips c JOIN descriptions d ON d.id ="
+            " (SELECT MAX(id) FROM descriptions WHERE clip_id = c.id)"
+            " WHERE d.chain_path LIKE ?"
+        )
         params: list[Any] = [f"%:{note}%"]
         if start_utc is not None:
-            sql += " AND created_at >= ?"
+            sql += " AND c.recorded_at_utc >= ?"
             params.append(to_iso(start_utc))
         return int(self._conn.execute(sql, params).fetchone()["n"])
 

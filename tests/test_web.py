@@ -267,3 +267,35 @@ def test_diagnostics_tab_and_balance(client: TestClient, tmp_path: Path) -> None
     assert "$0.90" in page and "Sotto la soglia" in page
     assert "Nessuna clip analizzata" not in client.get("/diagnostica?periodo=oggi").text
     assert client.get("/diagnostica?periodo=boh").status_code == 200  # falls back to month
+
+
+def test_diagnostics_count_clips_by_recording_day(
+    client: TestClient, tmp_path: Path, synthetic_clip: Path
+) -> None:
+    config = _config(tmp_path)
+    db = Database(config.paths.db_path)
+    old = _add(db, config, synthetic_clip, NOW - timedelta(days=3), None, 9)
+    db.add_description(  # a backlog clip described today counts on its recording day
+        clip_id=old,
+        backend="h",
+        provider="gemini",
+        model="gemini-4-hydrogen",
+        summary="s",
+        description=None,
+        raw_text=None,
+        chain_path="lmstudio_pc:unavailable > h:found",
+        throttled=False,
+        latency_ms=1,
+        cost_usd=0.007,
+        notify=False,
+        notify_reasons=(),
+        now=NOW,
+    )
+    db.close()
+    _login(client)
+    today = client.get("/diagnostica?periodo=oggi").text
+    assert '<th class="num">2</th>' in today and "gemini-4-hydrogen" not in today
+    always = client.get("/diagnostica?periodo=tutto").text
+    assert '<th class="num">3</th>' in always and "gemini-4-hydrogen" in always
+    assert "spento o occupato): 1" in always
+    assert "/static/app.css?v=" in always

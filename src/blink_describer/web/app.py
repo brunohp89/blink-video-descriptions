@@ -9,6 +9,7 @@ contain nothing private and sit behind Cloudflare Access anyway).
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 from collections.abc import Awaitable, Callable, Iterator
@@ -80,6 +81,15 @@ class BalanceIn(BaseModel):
 class Badge:
     icon: str
     label: str
+
+
+def _asset_version() -> str:
+    """Content hash of the CSS and JS, appended to their URLs so that phones fetch the
+    new files after an update instead of reusing a cached copy."""
+    digest = hashlib.sha256()
+    for name in ("app.css", "app.js"):
+        digest.update((HERE / "static" / name).read_bytes())
+    return digest.hexdigest()[:10]
 
 
 def _require_env(name: str) -> str:
@@ -180,7 +190,7 @@ def create_app(
     archive_dir = config.paths.archive_dir.resolve()
     limiter = LoginLimiter()
     templates = Jinja2Templates(directory=HERE / "templates")
-    templates.env.globals.update(title=web.title, kinds=KINDS)
+    templates.env.globals.update(title=web.title, kinds=KINDS, asset_v=_asset_version())
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(
