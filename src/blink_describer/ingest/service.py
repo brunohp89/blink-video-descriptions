@@ -1,0 +1,159 @@
+"""Ingest: find new clips in the gadget image, archive them and queue their description.
+
+Every ``interval_s`` the image is mounted read-only, new ``.mp4`` files are tracked in
+the ledger, and a clip is archived once its size and mtime have been stable for
+``stable_scans`` scans and ``ffprobe`` can read it. Archived clips go to
+``<data_dir>/clips/YYYY/MM/DD/`` (local date) with a SHA-256 checksum, and a
+``describe`` job is queued unless the clip is older than ``describe_max_age_h``.
+Nothing is ever written to the image.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+import os
+from collections.abc import Callable
+from contextlib import AbstractContextManager
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+from blink_describer.clips import parse_clip_path
+from blink_describer.config import AppConfig
+from blink_describer.ingest.image import ImageClip, ImageError, list_clips, mounted_read_only
+from blink_describer.media import MediaError, probe
+from blink_describer.storage import Database, utc_now
+
+logger = logging.getLogger(__name__)
+
+MountFactory = Callable[[], AbstractContextManager[Path]]
+_CHUNK = 1024 * 1024
+
+
+@dataclass(frozen=True)
+class ScanResult:
+    seen: int
+    archived: int
+    queued: int
+
+
+def _copy_with_hash(source: Path, target: Path) -> str:
+    """Copy ``source`` to ``target`` (via a temp file), keep mtime, return SHA-256."""
+    digest = hashlib.sha256()
+    tmp = target.with_name(target.name + ".part")
+    with source.open("rb") as src, tmp.open("wb") as dst:
+        while chunk := src.read(_CHUNK):
+            digest.update(chunk)
+            dst.write(chunk)
+        dst.flush()
+        os.fsync(dst.fileno())
+    stat = source.stat()
+    os.utime(tmp, (stat.st_atime, stat.st_mtime))
+    if tmp.stat().st_size != stat.st_size:
+        tmp.unlink()
+        raise OSError(f"size mismatch copying {source}")
+    tmp.replace(target)
+    return digest.hexdigest()
+
+
+def _archive_target(archive_dir: Path, local_day: datetime, name: str) -> Path:
+    folder = archive_dir / f"{local_day:%Y}" / f"{local_day:%m}" / f"{local_day:%d}"
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / name
+    stem, suffix = target.stem, target.suffix
+    n = 2
+    while target.exists():  # same name already archived (e.g. a re-used sequence number)
+        target = folder / f"{stem}__{n}{suffix}"
+        n += 1
+    return target
+
+
+class IngestService:
+    def __init__(
+        self,
+        config: AppConfig,
+        db: Database,
+        mount: MountFactory | None = None,
+        now: Callable[[], datetime] = utc_now,
+    ) -> None:
+        self._config = config
+        self._db = db
+        self._mount: MountFactory = mount or (lambda: mounted_read_only(config.paths.image))
+        self._now = now
+
+    def scan_once(self) -> ScanResult:
+        archived = queued = 0
+        with self._mount() as root:
+            clips = list_clips(root)
+            now = self._now()
+            for clip in clips:
+                entry = self._db.ledger_observe(
+                    str(clip.rel_path), clip.size_bytes, clip.mtime, now
+                )
+                if entry.archived or entry.stable_count < self._config.ingest.stable_scans:
+                    continue
+                result = self._archive(root, clip, now)
+                if result is None:
+                    continue
+                archived += 1
+                queued += int(result)
+        return ScanResult(seen=len(clips), archived=archived, queued=queued)
+
+    def _archive(self, root: Path, clip: ImageClip, now: datetime) -> bool | None:
+        """Archive one ready clip. Returns whether it was queued, None if not ready."""
+        source = root / Path(*clip.rel_path.parts)
+        try:
+            info = probe(source)
+        except MediaError as exc:
+            logger.info("not readable yet, retrying next scan: %s (%s)", clip.rel_path, exc)
+            return None
+
+        name = parse_clip_path(Path(*clip.rel_path.parts))
+        recorded = name.recorded_at_utc or datetime.fromtimestamp(clip.mtime, UTC)
+        local = recorded.astimezone(self._config.tz)
+        target = _archive_target(self._config.paths.archive_dir, local, clip.rel_path.name)
+        sha256 = _copy_with_hash(source, target)
+        clip_id = self._db.add_clip(
+            camera=name.camera,
+            recorded_at_utc=recorded,
+            duration_s=info.duration_s,
+            rel_path=str(clip.rel_path),
+            archive_path=target,
+            size_bytes=clip.size_bytes,
+            sha256=sha256,
+            source="gadget",
+            now=now,
+        )
+        age = now - recorded
+        if age > timedelta(hours=self._config.ingest.describe_max_age_h):
+            logger.info("archived %s (old clip, not described)", target)
+            return False
+        self._db.enqueue(clip_id, "describe", now)
+        logger.info(
+            "archived %s (%s, %.1f s, %.0f s after recording)",
+            target,
+            name.camera or "unknown camera",
+            info.duration_s,
+            age.total_seconds(),
+        )
+        return True
+
+    def run(self, stop: Callable[[], bool]) -> None:
+        """Scan until ``stop()`` returns True. Mount errors are logged and retried."""
+        interval = self._config.ingest.interval_s
+        logger.info("ingest started: %s every %.0f s", self._config.paths.image, interval)
+        while not stop():
+            try:
+                self.scan_once()
+            except (ImageError, OSError) as exc:
+                logger.error("scan failed: %s", exc)
+            _sleep_until(stop, interval)
+
+
+def _sleep_until(stop: Callable[[], bool], seconds: float) -> None:
+    import time
+
+    deadline = time.monotonic() + seconds
+    while not stop() and time.monotonic() < deadline:
+        time.sleep(min(0.5, max(0.0, deadline - time.monotonic())))

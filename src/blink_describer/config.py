@@ -166,6 +166,50 @@ class PipelineConfig(_StrictModel):
         return data
 
 
+class PathsConfig(_StrictModel):
+    """Where the pipeline keeps its files on the SSD."""
+
+    image: Path = Path("/mnt/ssd/blink/usb.img")  # gadget backing image (SM2-owned)
+    data_dir: Path = Path("/mnt/ssd/blink-describer")  # archive, database
+
+    @property
+    def archive_dir(self) -> Path:
+        return self.data_dir / "clips"
+
+    @property
+    def db_path(self) -> Path:
+        return self.data_dir / "db.sqlite"
+
+
+class IngestConfig(_StrictModel):
+    interval_s: float = Field(default=15.0, gt=0)
+    # A clip is ready when size and mtime are unchanged over this many scans.
+    stable_scans: int = Field(default=2, ge=2)
+    # Older clips (e.g. already on the drive at first start) are archived, not described.
+    describe_max_age_h: float = Field(default=24.0, gt=0)
+    # No push notification for clips older than this (late processing, backlog).
+    notify_max_age_min: float = Field(default=30.0, gt=0)
+
+
+class NtfyConfig(_StrictModel):
+    """Self-hosted ntfy server on the Pi, reached by the phone over Tailscale."""
+
+    server: str  # e.g. http://127.0.0.1:2586
+    topic: str
+    token_env: str | None = "NTFY_TOKEN"
+    timeout_s: float = Field(default=10.0, gt=0)
+    priority: int = Field(default=3, ge=1, le=5)
+    unusual_priority: int = Field(default=5, ge=1, le=5)
+
+
+class WorkerConfig(_StrictModel):
+    poll_s: float = Field(default=2.0, gt=0)
+    max_attempts: int = Field(default=8, ge=1)
+    backoff_base_s: float = Field(default=30.0, gt=0)
+    backoff_max_s: float = Field(default=3600.0, gt=0)
+    thumbnail_width: int = Field(default=640, ge=160, le=1920)
+
+
 class Phase0aConfig(_StrictModel):
     backends: list[str] = Field(min_length=1)
 
@@ -181,6 +225,10 @@ class AppConfig(_StrictModel):
     notifications: NotificationPolicyConfig = Field(default_factory=NotificationPolicyConfig)
     pipeline: PipelineConfig | None = None
     throttle: ThrottleConfig = Field(default_factory=ThrottleConfig)
+    paths: PathsConfig = Field(default_factory=PathsConfig)
+    ingest: IngestConfig = Field(default_factory=IngestConfig)
+    worker: WorkerConfig = Field(default_factory=WorkerConfig)
+    ntfy: NtfyConfig | None = None
     describers: dict[str, DescriberConfig] = Field(min_length=1)
     phase0a: Phase0aConfig
 

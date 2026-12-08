@@ -162,3 +162,31 @@ def strip_audio(src: Path, dst: Path) -> Path:
         ]
     )
     return dst
+
+
+def make_thumbnail(path: Path, out: Path, at_s: float, max_width: int = 640) -> Path:
+    """Save one JPEG frame at ``at_s`` seconds, downscaled to ``max_width``."""
+    ffmpeg = _require("ffmpeg")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    _run(
+        [
+            ffmpeg,
+            "-v",
+            "error",
+            "-y",
+            "-ss",
+            f"{max(at_s, 0.0):.3f}",
+            "-i",
+            str(path),
+            "-frames:v",
+            "1",
+            "-vf",
+            f"scale='min({max_width},iw)':-2",
+            "-q:v",
+            "4",
+            str(out),
+        ]
+    )
+    if not out.exists() or out.stat().st_size == 0:
+        raise MediaError(f"no thumbnail written for {path}")
+    return out
