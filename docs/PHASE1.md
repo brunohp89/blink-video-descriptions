@@ -86,7 +86,10 @@ sudo systemctl enable --now blink-describer blink-web blink-watchdog.timer
 Both services restart after any exit. They also depend on the SSD mount, so systemd
 stops them (and the gadget) if the disk drops out; `blink-watchdog.timer` starts the
 gadget, the pipeline and the web app again every 2 minutes if any is stopped, which also
-remounts the SSD once it is back. The gaming PC being off or unreachable never stops
+remounts the SSD once it is back. It then pushes "Sistema ripristinato" (since when, for
+how long, whether the SSD had dropped out; clips recorded meanwhile are lost), or
+"Sistema fermo" once if a restart does not work. It keeps a copy of the push
+subscriptions in `/var/lib/blink-watchdog` to warn while the database is unreachable. The gaming PC being off or unreachable never stops
 anything: the chain just starts from Gemini.
 
 For maintenance, stop the timer first or it undoes your stop within 2 minutes:
