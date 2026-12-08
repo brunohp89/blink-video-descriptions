@@ -3,6 +3,7 @@ Description=Blink web app (PWA) on 127.0.0.1:8080, published by Cloudflare Tunne
 RequiresMountsFor=/mnt/ssd
 After=network-online.target blink-describer.service
 Wants=network-online.target
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
@@ -16,7 +17,8 @@ WorkingDirectory=/opt/blink-describer
 # so .env can stay readable by root only.
 EnvironmentFile=/opt/blink-describer/.env
 ExecStart=/opt/blink-describer/.venv/bin/python -m blink_describer.web serve --config /opt/blink-describer/config.yaml
-Restart=on-failure
+# Restart after any exit, not only errors; never give up (no start rate limit).
+Restart=always
 RestartSec=5
 NoNewPrivileges=true
 ProtectSystem=strict

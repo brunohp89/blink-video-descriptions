@@ -1,16 +1,19 @@
 [Unit]
 Description=Blink describer pipeline (ingest + description worker)
-# Needs the SSD and the USB gadget up; restarts on failure.
+# Needs the SSD and the USB gadget up. If the SSD goes away systemd stops this unit;
+# blink-watchdog.timer starts it again once the disk is back.
 RequiresMountsFor=/mnt/ssd
 Wants=blink-gadget.service
 After=blink-gadget.service network-online.target
 Wants=network-online.target
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
 WorkingDirectory=/opt/blink-describer
 ExecStart=/opt/blink-describer/.venv/bin/python -m blink_describer --config /opt/blink-describer/config.yaml --env-file /opt/blink-describer/.env
-Restart=on-failure
+# Restart after any exit, not only errors; never give up (no start rate limit).
+Restart=always
 RestartSec=10
 # Root is needed to mount the gadget image read-only. Files are created group 'blink'
 # and group-writable so the unprivileged web app can share the database.

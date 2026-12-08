@@ -1,0 +1,11 @@
+[Unit]
+Description=Blink watchdog: bring the gadget, pipeline and web app back if anything stopped them
+# 'start' on a running unit does nothing; on a stopped one it also mounts the SSD
+# (RequiresMountsFor) when the disk is present, so the chain heals after an SSD
+# dropout, an accidental stop or a crash loop. For maintenance, stop the timer first:
+#   sudo systemctl stop blink-watchdog.timer
+# (a future cleanup job that takes the gadget down must do the same).
+
+[Service]
+Type=oneshot
+ExecStart=/bin/systemctl start blink-gadget.service blink-describer.service blink-web.service

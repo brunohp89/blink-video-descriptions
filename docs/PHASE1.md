@@ -77,9 +77,22 @@ When the PC is off, the chain starts from Gemini Flash-Lite automatically.
 ## 5. Services
 
 ```bash
-sudo cp deploy/systemd/blink-describer.service deploy/systemd/blink-web.service /etc/systemd/system/
+sudo cp deploy/systemd/blink-describer.service deploy/systemd/blink-web.service \
+  deploy/systemd/blink-watchdog.service deploy/systemd/blink-watchdog.timer /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now blink-describer blink-web
+sudo systemctl enable --now blink-describer blink-web blink-watchdog.timer
+```
+
+Both services restart after any exit. They also depend on the SSD mount, so systemd
+stops them (and the gadget) if the disk drops out; `blink-watchdog.timer` starts the
+gadget, the pipeline and the web app again every 2 minutes if any is stopped, which also
+remounts the SSD once it is back. The gaming PC being off or unreachable never stops
+anything: the chain just starts from Gemini.
+
+For maintenance, stop the timer first or it undoes your stop within 2 minutes:
+
+```bash
+sudo systemctl stop blink-watchdog.timer
 ```
 
 Stop the Phase 0b monitor first if it is still running (`sudo pkill -f blink_describer.ingest.watch`).
