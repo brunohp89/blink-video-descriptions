@@ -6,7 +6,8 @@
 <form class="search" method="get" action="/cerca" role="search">
   <input name="q" type="search" value="{{ q }}" placeholder="es. scoiattolo, corriere, garage" autocomplete="off" enterkeyhint="search" aria-label="Cerca nelle descrizioni"{% if not q %} autofocus{% endif %}>
   {% if camera %}<input type="hidden" name="camera" value="{{ camera }}">{% endif %}
-  <button type="submit" aria-label="Cerca">🔍</button>
+  <button type="submit" aria-label="Cerca per parole">🔍</button>
+  {% if ai_ready %}<button type="submit" name="ai" value="1" class="ask" aria-label="Chiedi in linguaggio naturale">✨ Chiedi</button>{% endif %}
 </form>
 {% if cameras|length > 1 %}
 <nav class="chips" aria-label="Telecamere">
@@ -18,8 +19,13 @@
 {% endif %}
 
 <main class="list">
+  {% if ai_error %}<p class="small">⚠️ {{ ai_error }}</p>{% endif %}
   {% if q %}
+  {% if understood %}
+  <p class="muted small">✨ Ho cercato: <strong>{{ understood }}</strong> · {% if clips|length >= limit %}le {{ limit }} più recenti{% else %}{{ clips|length }} clip{% endif %}</p>
+  {% else %}
   <p class="muted small">{% if clips|length >= limit %}Le {{ limit }} clip più recenti{% else %}{{ clips|length }} clip{% endif %} con "{{ q }}"{% if camera %} · {{ camera }}{% endif %}</p>
+  {% endif %}
   {% set show_date = true %}
   {% for clip, local, clip_badges in clips %}
   {% include "_card.html" %}
@@ -27,7 +33,7 @@
   <p class="empty">Nessuna clip trovata.</p>
   {% endfor %}
   {% else %}
-  <p class="muted small">Cerca nelle descrizioni di tutte le clip: più parole restringono la ricerca (es. "persona garage"). Maiuscole e accenti non contano.</p>
+  <p class="muted small">🔍 cerca le parole nelle descrizioni: più parole restringono la ricerca (es. "persona garage"); maiuscole e accenti non contano.{% if ai_ready %}<br>✨ Chiedi capisce le domande, es. "volpi di notte la settimana scorsa", "quando è passato il corriere ieri?" (costa una frazione di centesimo).{% endif %}</p>
   {% endif %}
 </main>
 {% endblock %}

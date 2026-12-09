@@ -20,6 +20,10 @@ class Notification:
     tags: tuple[str, ...] = field(default_factory=tuple)
     click_url: str | None = None
     image_url: str | None = None  # for channels that fetch the picture themselves
+    # Notifications with the same tag replace each other on the phone (one per event).
+    tag: str | None = None
+    # Replace an earlier notification without sound or vibration.
+    silent: bool = False
 
 
 class Notifier(Protocol):

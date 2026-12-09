@@ -127,6 +127,10 @@ class NotificationPolicyConfig(_StrictModel):
     indoor_people_until: time = time(6, 0)
     # Indoor people on a clip without a timestamp: notify (safe default) or skip.
     indoor_people_unknown_time: Literal["notify", "skip"] = "notify"
+    # Clips of the same camera notified within this many seconds of the previous one
+    # update the same phone notification ("Deck 15:12 · 3 clip"), silently unless they
+    # bring a new reason (e.g. a person after an animal). 0 = one notification per clip.
+    group_window_s: int = Field(default=180, ge=0)
 
 
 class ThrottleLimits(_StrictModel):
@@ -211,6 +215,21 @@ class StorageConfig(_StrictModel):
     max_wait_min: float = Field(default=20.0, ge=0)
     ssd_alert_percent: float = Field(default=85.0, gt=0, le=100)
     image_alert_percent: float = Field(default=90.0, gt=0, le=100)
+
+
+class SearchConfig(_StrictModel):
+    """Natural-language search in the web app ("Chiedi")."""
+
+    # A Gemini describer whose model, API key and prices are reused (Flash-Lite: the
+    # question alone is sent, a fraction of a cent each).
+    describer: str = "gemini_flash_lite_video"
+
+
+class DigestConfig(_StrictModel):
+    """Evening push with the day in numbers (no model call, free)."""
+
+    enabled: bool = True
+    at: time = time(21, 30)  # local time; quote it in YAML ("21:30")
 
 
 class NtfyConfig(_StrictModel):
@@ -308,6 +327,8 @@ class AppConfig(_StrictModel):
     ingest: IngestConfig = Field(default_factory=IngestConfig)
     worker: WorkerConfig = Field(default_factory=WorkerConfig)
     storage: StorageConfig = Field(default_factory=StorageConfig)
+    digest: DigestConfig = Field(default_factory=DigestConfig)
+    search: SearchConfig | None = None
     ntfy: NtfyConfig | None = None
     web: WebConfig | None = None
     presence: PresenceConfig | None = None

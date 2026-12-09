@@ -66,6 +66,7 @@ notifications:
   indoor_people_from: "18:00"
   indoor_people_until: "06:00"
   indoor_people_unknown_time: notify   # notify | skip
+  group_window_s: 180       # same camera within 3 min: one phone notification, updated
 
 describers:
   lmstudio_pc:
@@ -193,6 +194,23 @@ presence:
   home_grace_min: 20            # still 'home' this long after the last answer
   skip_escalation_when_home: true   # someone home: people only inside stop before Hydrogen
   notify_indoor_when_away: true     # nobody home: people inside always notify
+
+# Natural-language search ("✨ Chiedi" in the Cerca tab): the question alone goes to this
+# Gemini describer's model (a fraction of a cent each). Remove the section to disable.
+search:
+  describer: gemini_flash_lite_video
+
+# Evening push with the day in numbers (no model call, free).
+digest:
+  enabled: true
+  at: "21:30"
+
+# Space alerts and the weekly cleanup of the Sync Module's drive (the SSD archive is
+# never deleted).
+storage:
+  keep_days: 30
+  ssd_alert_percent: 85
+  image_alert_percent: 90
 
 phase0a:
   backends:

@@ -14,6 +14,7 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 from blink_describer.billing import BalanceMonitor
@@ -21,6 +22,7 @@ from blink_describer.config import AppConfig
 from blink_describer.describers.base import DescribeRequest
 from blink_describer.describers.chain import DescriberChain
 from blink_describer.describers.prompt import ClipContext
+from blink_describer.digest import DigestSender
 from blink_describer.disk import DiskMonitor
 from blink_describer.media import Keyframe, MediaError, extract_keyframes, make_thumbnail
 from blink_describer.notifiers.base import Notification, Notifier, NotifyError
@@ -66,6 +68,7 @@ class Worker:
         self._now = now
         self._balance = BalanceMonitor(config, db, self._notifiers)
         self._disk = DiskMonitor(config, db, self._notifiers)
+        self._digest = DigestSender(config, db, self._notifiers, now)
         # Throttle decisions per clip, so a retried job does not count twice.
         self._decisions: dict[int, ThrottleDecision] = {}
 
@@ -75,8 +78,9 @@ class Worker:
         """Process one due job. Returns False when the queue had nothing due."""
         try:
             self._disk.check(self._now())  # every 10 minutes at most
+            self._digest.check()  # once a day, in the evening
         except Exception:
-            logger.exception("disk space check failed")
+            logger.exception("disk or digest check failed")
         job = self._db.claim_job(self._now())
         if job is None:
             return False
@@ -309,17 +313,51 @@ class Worker:
             image_url=f"{base}/media/thumb/{clip.id}" if base and clip.thumb_path else None,
         )
 
+    def _group(self, clip: ClipRecord, reasons: Sequence[str]) -> tuple[str, int, bool]:
+        """(event tag, clips in the event including this one, replace silently).
+
+        A clip of a camera notified within ``group_window_s`` of the previous one joins
+        its event: the phone notification is replaced instead of a new one popping up,
+        and it only rings again when the clip brings a reason the event did not have.
+        """
+        window = self._config.notifications.group_window_s
+        tag = f"clip-{clip.id}"
+        if window <= 0:
+            return tag, 1, False
+        previous = self._db.recent_event(clip.camera, self._now() - timedelta(seconds=window))
+        if previous is None:
+            return tag, 1, False
+        count, seen = self._db.event_clips(previous)
+        return previous, count + 1, set(reasons) <= seen
+
     def _notify(self, job: Job) -> None:
         clip = self._db.get_clip(job.clip_id)
         notification = self.build_notification(clip)
-        if notification is None:
+        record = self._db.latest_description(clip.id)
+        if notification is None or record is None:
             return
+        tag, count, silent = self._group(clip, record.notify_reasons)
+        if count > 1:
+            notification = replace(notification, title=f"{notification.title} · {count} clip")
+        notification = replace(notification, tag=tag, silent=silent)
         for notifier in self._notifiers:
+            if silent and notifier.channel != "webpush":
+                continue  # channels that cannot replace a notification stay quiet
             notifier.send(notification)
             self._db.add_notification(
-                clip.id, notifier.channel, notification.title, notification.message, self._now()
+                clip.id,
+                notifier.channel,
+                notification.title,
+                notification.message,
+                self._now(),
+                event_tag=tag,
             )
-        logger.info("clip %d notified: %s", clip.id, notification.message)
+        logger.info(
+            "clip %d notified%s: %s",
+            clip.id,
+            f" (event of {count} clips{', silent' if silent else ''})" if count > 1 else "",
+            notification.message,
+        )
 
 
 def _sleep_until(stop: Callable[[], bool], seconds: float) -> None:

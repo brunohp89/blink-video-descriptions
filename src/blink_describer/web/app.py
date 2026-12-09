@@ -16,7 +16,7 @@ import json
 import logging
 import os
 import re
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, tzinfo
@@ -31,8 +31,15 @@ from pydantic import BaseModel, Field
 from starlette.middleware.sessions import SessionMiddleware
 
 from blink_describer.billing import estimate_balance
-from blink_describer.config import AppConfig, ConfigError
+from blink_describer.config import AppConfig, ConfigError, GeminiConfig
 from blink_describer.disk import Usage, image_usage, ssd_usage
+from blink_describer.nlsearch import (
+    GeminiInterpreter,
+    Interpretation,
+    InterpretError,
+    apply_filters,
+    describe_filters,
+)
 from blink_describer.notifiers.base import Notification, NotifyError
 from blink_describer.notifiers.webpush import WebPushNotifier, public_key_from_private
 from blink_describer.presence import PresenceIndex, presence_at, stays
@@ -335,9 +342,29 @@ def safe_next(target: str) -> str:
     return "/"
 
 
+Interpreter = Callable[[str, date, Sequence[str]], Interpretation]
+
+
+def build_interpreter(config: AppConfig) -> Interpreter | None:
+    """The natural-language search model, or None when not configured or not usable."""
+    search = config.search
+    if search is None:
+        return None
+    describer = config.describers.get(search.describer)
+    if not isinstance(describer, GeminiConfig) or not config.cloud.paid_tier_confirmed:
+        logger.warning("natural-language search disabled: needs a paid-tier Gemini describer")
+        return None
+    try:
+        return GeminiInterpreter(describer)
+    except InterpretError as exc:
+        logger.warning("natural-language search disabled: %s", exc)
+        return None
+
+
 def create_app(
     config: AppConfig,
     now: Callable[[], datetime] = utc_now,
+    interpreter: Interpreter | None = None,
 ) -> FastAPI:
     web = config.web
     if web is None:
@@ -350,6 +377,7 @@ def create_app(
     db_path = config.paths.db_path
     archive_dir = config.paths.archive_dir.resolve()
     limiter = LoginLimiter()
+    ask = interpreter if interpreter is not None else build_interpreter(config)
     templates = Jinja2Templates(directory=HERE / "templates")
     templates.env.globals.update(title=web.title, kinds=KINDS, asset_v=_asset_version())
 
@@ -539,18 +567,34 @@ def create_app(
         )
 
     @app.get("/cerca", response_model=None)
-    def search(request: Request, q: str = "", camera: str | None = None) -> Response:
+    def search(request: Request, q: str = "", camera: str | None = None, ai: int = 0) -> Response:
         if not logged_in(request):
             return login_redirect(request)
-        query = " ".join(q.split())[:100]
+        query = " ".join(q.split())[:200]
         terms = [t for t in query.split(" ") if len(t) >= 2][:8]
         limit = 100
+        understood: str | None = None
+        ai_error: str | None = None
         with database() as db:
-            views = db.search_clips(terms, camera or None, limit=limit) if terms else []
             cameras = db.cameras()
+            views: list[ClipView] = []
+            if ai and ask is not None and terms:
+                try:
+                    answer = ask(query, local_today(), known_cameras(db))
+                    db.add_extra_cost("search", answer.cost_usd, now())
+                    filters = answer.filters
+                    if camera:
+                        filters = filters.model_copy(update={"cameras": [camera]})
+                    views = apply_filters(db, filters, tz, known_cameras(db), limit=limit)
+                    understood = describe_filters(filters)
+                except InterpretError as exc:
+                    logger.warning("natural-language search failed: %s", exc)
+                    ai_error = "La ricerca AI non è disponibile ora: risultati per parole chiave."
+            if understood is None and terms:
+                views = db.search_clips(terms, camera or None, limit=limit)
 
         def link(cam: str | None) -> str:
-            params = {"q": query, "camera": cam}
+            params = {"q": query, "camera": cam, "ai": "1" if understood else None}
             return "/cerca?" + urlencode({k: v for k, v in params.items() if v})
 
         return templates.TemplateResponse(
@@ -564,6 +608,9 @@ def create_app(
                 "link": link,
                 "limit": limit,
                 "clips": [(v, v.recorded_at_utc.astimezone(tz), badges(v)) for v in views],
+                "ai_ready": ask is not None,
+                "understood": understood,
+                "ai_error": ai_error,
             },
         )
 

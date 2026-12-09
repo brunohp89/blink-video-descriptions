@@ -493,7 +493,8 @@ def test_search(client: TestClient, tmp_path: Path) -> None:
     assert client.get("/cerca?q=cane", follow_redirects=False).status_code == 303
     _login(client)
     empty = client.get("/cerca").text
-    assert 'class="tab active" href="/cerca"' in empty and "Maiuscole e accenti" in empty
+    assert 'class="tab active" href="/cerca"' in empty and "accenti non contano" in empty
+    assert "Chiedi" not in empty  # no paid-tier Gemini in the example config
 
     page = client.get("/cerca?q=CANE").text  # case-insensitive
     assert "Un cane attraversa la terrazza." in page and "Una persona entra" not in page
@@ -544,3 +545,84 @@ def test_search_folds_accents(tmp_path: Path) -> None:
     assert [v.id for v in db.search_clips(["UOMO", "e"])] == [clip_id]
     assert [v.id for v in db.search_clips(["100%"])] == [clip_id]
     assert db.search_clips(["10_%"]) == []
+
+
+def test_natural_language_search(
+    tmp_path: Path, synthetic_clip: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import date
+
+    from blink_describer.nlsearch import Interpretation, InterpretError, SearchFilters
+
+    monkeypatch.setenv("WEB_PASSWORD_HASH", _HASH)
+    monkeypatch.setenv("WEB_SESSION_SECRET", "s" * 48)
+    monkeypatch.setenv("WEB_VAPID_PRIVATE_KEY", PRIVATE)
+    config = _config(tmp_path)
+    db = Database(config.paths.db_path)
+    base = {"people_indoor_visible": 0, "vehicles": [], "package": False, "unusual": False}
+    _add(db, config, synthetic_clip, NOW - timedelta(days=2, hours=1),
+         {**base, "summary": "Una volpe attraversa il prato.", "people_count": 0,
+          "animals": ["fox"]}, 1)  # fmt: skip
+    _add(db, config, synthetic_clip, NOW - timedelta(hours=10),
+         {**base, "summary": "Una volpe vicino alla scala.", "people_count": 0,
+          "animals": ["fox"]}, 2)  # fmt: skip
+    _add(db, config, synthetic_clip, NOW - timedelta(hours=1),
+         {**base, "summary": "Un corriere lascia un pacco.", "people_count": 1,
+          "animals": [], "package": True}, 3)  # fmt: skip
+    db.close()
+
+    asked: list[tuple[str, date]] = []
+    broken = [False]
+
+    def fake(question: str, today: date, cameras: object) -> Interpretation:
+        asked.append((question, today))
+        if broken[0]:
+            raise InterpretError("503: overloaded")
+        return Interpretation(
+            SearchFilters(animals=["fox"], date_from=date(2026, 12, 7), date_to=today), 0.0001
+        )
+
+    app = create_app(config, now=lambda: NOW, interpreter=fake)
+    with TestClient(app, base_url="https://blink.test") as c:
+        _login(c)
+        assert "✨ Chiedi" in c.get("/cerca").text
+        page = c.get("/cerca?q=volpi+da+ieri&ai=1").text
+        assert asked == [("volpi da ieri", date(2026, 12, 7))]
+        assert "Ho cercato: <strong>07/12 · volpe</strong>" in page
+        assert "Una volpe vicino alla scala." in page
+        assert "attraversa il prato" not in page and "Un corriere lascia" not in page
+        broken[0] = True
+        fallback = c.get("/cerca?q=corriere&ai=1").text  # model down: keyword search
+        assert "non è disponibile" in fallback and "Un corriere lascia un pacco." in fallback
+
+    db = Database(config.paths.db_path)
+    assert db.monthly_cost(NOW) == pytest.approx(3 * 0.0004 + 0.0001)  # descriptions + search
+
+
+def test_apply_filters_hours_flags_and_words(tmp_path: Path, synthetic_clip: Path) -> None:
+    from blink_describer.nlsearch import SearchFilters, apply_filters, describe_filters
+
+    config = _config(tmp_path)
+    db = Database(config.paths.db_path)
+    base = {"people_indoor_visible": 0, "vehicles": [], "package": False, "unusual": False}
+    _add(db, config, synthetic_clip, datetime(2026, 12, 7, 4, 0, tzinfo=UTC),  # 23:00 local
+         {**base, "summary": "Un procione sulla scala.", "people_count": 0,
+          "animals": ["raccoon"]}, 1)  # fmt: skip
+    _add(db, config, synthetic_clip, datetime(2026, 12, 7, 17, 0, tzinfo=UTC),  # 12:00 local
+         {**base, "summary": "Una persona con una bicicletta rossa.", "people_count": 1,
+          "animals": []}, 2)  # fmt: skip
+    tz, cams = config.tz, ["Deck"]
+
+    def summaries(**kw: object) -> list[str | None]:
+        return [v.summary for v in apply_filters(db, SearchFilters.model_validate(kw), tz, cams)]
+
+    assert summaries(hour_from=22, hour_to=6) == ["Un procione sulla scala."]
+    assert summaries(people_outside=True) == ["Una persona con una bicicletta rossa."]
+    assert summaries(words=["bicicl", "ROSSA"]) == ["Una persona con una bicicletta rossa."]
+    assert summaries(cameras=["deck"], animals=["raccoon"]) == ["Un procione sulla scala."]
+    assert summaries(cameras=["Garage"]) == [
+        "Una persona con una bicicletta rossa.",
+        "Un procione sulla scala.",
+    ]  # unknown camera names are ignored
+    label = describe_filters(SearchFilters(hour_from=22, hour_to=6, people_outside=False))
+    assert label == "ore 22-06 · senza persone fuori"

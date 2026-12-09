@@ -290,3 +290,34 @@ def test_reanalysis_replaces_description_without_notifying_twice(
     record = db.latest_description(clip_id)
     assert record is not None and not record.notify and len(lite.calls) == 2
     assert not worker.run_once() and len(notifier.sent) == 1
+
+
+def test_clips_of_one_event_share_a_notification(tmp_path: Path, synthetic_clip: Path) -> None:
+    from tests.test_chain import TAMPERING
+
+    db = Database(tmp_path / "db.sqlite")
+    notifier = FakeNotifier(channel="webpush")
+    clock = [RECORDED + timedelta(seconds=25)]
+    package = FakeDescriber("lite", VALID_JSON)
+    worker = Worker(_config(), db, DescriberChain([package]), [notifier], now=lambda: clock[0])
+
+    def process(n: int, offset_s: int, w: Worker = worker) -> Notification:
+        _add_clip(db, tmp_path, synthetic_clip, RECORDED + timedelta(seconds=offset_s), n=n)
+        clock[0] = RECORDED + timedelta(seconds=offset_s + 25)
+        assert w.run_once() and w.run_once()  # describe + notify
+        return notifier.sent[-1]
+
+    first = process(1, 0)
+    second = process(2, 60)  # same camera, 1 minute later, same reasons
+    assert first.tag == second.tag and not first.silent and second.silent
+    assert second.title.endswith("· 2 clip")
+
+    unusual = Worker(
+        _config(), db, DescriberChain([FakeDescriber("hydro", TAMPERING)]), [notifier],
+        now=lambda: clock[0],
+    )  # fmt: skip
+    third = process(3, 120, unusual)  # a new reason: rings again in the same event
+    assert third.tag == first.tag and not third.silent and third.title.endswith("· 3 clip")
+
+    later = process(4, 900)  # beyond the 3-minute window: a new event
+    assert later.tag != first.tag and not later.silent and "clip" not in later.title.split("·")[-1]

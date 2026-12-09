@@ -16,7 +16,8 @@ self.addEventListener("push", (event) => {
     icon: "/static/icon-192.png",
     badge: "/static/icon-192.png",
     tag: data.tag || undefined,
-    renotify: Boolean(data.tag),
+    // Same tag: the new notification replaces the old one, silently when renotify is false.
+    renotify: Boolean(data.tag) && data.renotify !== false,
     requireInteraction: Boolean(data.urgent),
     data: { url: data.url || "/" },
   };

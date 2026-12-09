@@ -1,0 +1,212 @@
+"""Natural-language search: a question in Italian becomes search filters.
+
+Gemini Flash-Lite only sees the question, today's date and the camera names (a few
+hundred tokens, no clip and no description), and returns filters as JSON. The
+filtering itself runs locally on the database. Cost per question: a fraction of a
+cent (recorded with the other AI costs).
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta, tzinfo
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from blink_describer.config import GeminiConfig
+from blink_describer.storage import ClipView, Database, fold
+
+logger = logging.getLogger(__name__)
+
+SPECIES = (
+    "dog", "cat", "deer", "squirrel", "chipmunk", "rabbit", "raccoon", "opossum", "skunk",
+    "fox", "coyote", "groundhog", "bird", "other",
+)  # fmt: skip
+_WEEKDAYS = ["lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica"]
+
+PROMPT = f"""\
+Turn an Italian question about home security camera clips into search filters.
+Return only a JSON object with these keys; use null (or []) for anything the question
+does not ask:
+- "date_from", "date_to": local dates YYYY-MM-DD, inclusive ("ieri" = yesterday,
+  "la settimana scorsa" = the 7 days before today, "a novembre" = that month).
+- "hour_from", "hour_to": local hours 0-24, end excluded ("di notte" = 22 and 6,
+  "ieri sera" = 18 and 24, "stamattina" = 6 and 12).
+- "cameras": camera names, only from the list given.
+- "animals": species, only from: {", ".join(SPECIES)}.
+- "people_outside", "people_inside", "vehicles", "package", "unusual", "notified":
+  true/false only when asked (e.g. "un corriere" = package true; "qualcuno in giardino"
+  = people_outside true; "cose strane" = unusual true; "notifiche" = notified true).
+- "words": at most 3 lowercase Italian word stems that must appear in the clip
+  description, only for what the other keys cannot express (e.g. "rossa", "scala",
+  "bicicl"); never words already covered by other keys.
+"""
+
+
+class SearchFilters(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    date_from: date | None = None
+    date_to: date | None = None
+    hour_from: int | None = Field(default=None, ge=0, le=24)
+    hour_to: int | None = Field(default=None, ge=0, le=24)
+    cameras: list[str] = Field(default_factory=list)
+    animals: list[str] = Field(default_factory=list)
+    people_outside: bool | None = None
+    people_inside: bool | None = None
+    vehicles: bool | None = None
+    package: bool | None = None
+    unusual: bool | None = None
+    notified: bool | None = None
+    words: list[str] = Field(default_factory=list, max_length=5)
+
+
+@dataclass(frozen=True)
+class Interpretation:
+    filters: SearchFilters
+    cost_usd: float
+
+
+class InterpretError(RuntimeError):
+    """The question could not be turned into filters."""
+
+
+class GeminiInterpreter:
+    def __init__(self, config: GeminiConfig) -> None:
+        from google import genai
+        from google.genai import types
+
+        api_key = os.environ.get(config.api_key_env)
+        if not api_key:
+            raise InterpretError(f"{config.api_key_env} is not set")
+        self._config = config
+        self._types = types
+        self._client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=20_000))
+
+    def __call__(self, question: str, today: date, cameras: Sequence[str]) -> Interpretation:
+        from google.genai import errors
+
+        types = self._types
+        text = (
+            f"Oggi è {_WEEKDAYS[today.weekday()]} {today.isoformat()}. "
+            f"Camere: {', '.join(cameras) or 'nessuna'}.\nDomanda: {question}"
+        )
+        try:
+            response = self._client.models.generate_content(
+                model=self._config.model,
+                contents=text,
+                config=types.GenerateContentConfig(
+                    system_instruction=PROMPT,
+                    response_mime_type="application/json",
+                    max_output_tokens=400,
+                    thinking_config=types.ThinkingConfig(
+                        thinking_level=types.ThinkingLevel.MINIMAL
+                    ),
+                ),
+            )
+        except errors.APIError as exc:
+            raise InterpretError(f"{exc.code}: {exc.message}") from exc
+        meta = response.usage_metadata
+        cost = 0.0
+        if meta is not None:
+            output = (meta.candidates_token_count or 0) + (meta.thoughts_token_count or 0)
+            cost = (
+                (meta.prompt_token_count or 0) * self._config.price_input_per_mtok
+                + output * self._config.price_output_per_mtok
+            ) / 1_000_000
+        try:
+            filters = SearchFilters.model_validate(json.loads(response.text or "{}"))
+        except (ValueError, ValidationError) as exc:
+            raise InterpretError(f"unexpected answer: {exc}") from exc
+        return Interpretation(filters, cost)
+
+
+def apply_filters(
+    db: Database,
+    filters: SearchFilters,
+    tz: tzinfo,
+    known_cameras: Sequence[str],
+    limit: int = 100,
+) -> list[ClipView]:
+    """The clips matching the filters, newest first (runs locally)."""
+    start = (
+        datetime.combine(filters.date_from, time.min, tz)
+        if filters.date_from
+        else datetime(2000, 1, 1, tzinfo=tz)
+    )
+    end = (
+        datetime.combine(filters.date_to + timedelta(days=1), time.min, tz)
+        if filters.date_to
+        else datetime(2100, 1, 1, tzinfo=tz)
+    )
+    by_fold = {fold(c): c for c in known_cameras}
+    cameras = {by_fold[fold(c)] for c in filters.cameras if fold(c) in by_fold}
+    species = {a for a in filters.animals if a in SPECIES}
+    words = [fold(w) for w in filters.words if w.strip()]
+    flags = {
+        "people_outside": ("people_count", filters.people_outside),
+        "people_inside": ("people_indoor_visible", filters.people_inside),
+        "vehicles": ("vehicles", filters.vehicles),
+        "package": ("package", filters.package),
+        "unusual": ("unusual", filters.unusual),
+    }
+    needs_description = bool(species or words) or any(v is not None for _, v in flags.values())
+
+    out: list[ClipView] = []
+    for view in db.clip_views(start, end, limit=100_000):
+        desc = view.description or {}
+        if cameras and view.camera not in cameras:
+            continue
+        if needs_description and not view.description:
+            continue
+        if filters.notified is not None and view.notified != filters.notified:
+            continue
+        hour = view.recorded_at_utc.astimezone(tz).hour
+        if filters.hour_from is not None and filters.hour_to is not None:
+            lo, hi = filters.hour_from, filters.hour_to
+            inside = lo <= hour < hi if lo < hi else (hour >= lo or hour < hi)
+            if not inside:
+                continue
+        if species and not species & {str(a) for a in desc.get("animals") or []}:
+            continue
+        if any(v is not None and bool(desc.get(key)) != v for key, v in flags.values()):
+            continue
+        if words and not all(w in fold(view.summary) for w in words):
+            continue
+        out.append(view)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def describe_filters(filters: SearchFilters) -> str:
+    """Short Italian label of what was searched, shown above the results."""
+    from blink_describer.digest import SPECIES_IT
+
+    parts: list[str] = []
+    if filters.date_from or filters.date_to:
+        a = filters.date_from.strftime("%d/%m") if filters.date_from else "…"
+        b = filters.date_to.strftime("%d/%m") if filters.date_to else "oggi"
+        parts.append(a if a == b else f"dal {a} al {b}")
+    if filters.hour_from is not None and filters.hour_to is not None:
+        parts.append(f"ore {filters.hour_from:02d}-{filters.hour_to:02d}")
+    if filters.cameras:
+        parts.append(", ".join(filters.cameras))
+    if filters.animals:
+        parts.append(", ".join(SPECIES_IT.get(a, (a, a))[0] for a in filters.animals))
+    names = {
+        "people_outside": "persone fuori", "people_inside": "persone in casa",
+        "vehicles": "veicoli", "package": "pacchi", "unusual": "sospetto",
+        "notified": "notificate",
+    }  # fmt: skip
+    for key, label in names.items():
+        value = getattr(filters, key)
+        if value is not None:
+            parts.append(label if value else f"senza {label}")
+    if filters.words:
+        parts.append(" ".join(f'"{w}"' for w in filters.words))
+    return " · ".join(parts) or "tutte le clip"

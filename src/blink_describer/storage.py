@@ -89,7 +89,8 @@ CREATE TABLE IF NOT EXISTS notifications (
     channel TEXT NOT NULL,
     sent_at TEXT NOT NULL,
     title TEXT NOT NULL,
-    message TEXT NOT NULL
+    message TEXT NOT NULL,
+    event_tag TEXT                   -- clips grouped in one phone notification
 );
 
 -- Gemini prepay balance as read by the user in AI Studio (no API exposes it).
@@ -125,6 +126,14 @@ CREATE TABLE IF NOT EXISTS feedback (
     note TEXT
 );
 CREATE INDEX IF NOT EXISTS feedback_clip ON feedback (clip_id);
+
+-- AI costs not tied to a clip (e.g. natural-language search questions).
+CREATE TABLE IF NOT EXISTS extra_costs (
+    id INTEGER PRIMARY KEY,
+    created_at TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    cost_usd REAL NOT NULL
+);
 
 -- Small key/value state (e.g. which balance snapshot already raised an alert).
 CREATE TABLE IF NOT EXISTS settings (
@@ -289,6 +298,13 @@ class Database:
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA foreign_keys=ON")
         self._conn.executescript(SCHEMA)
+        self._migrate()
+
+    def _migrate(self) -> None:
+        """Columns added after the first release (CREATE TABLE IF NOT EXISTS skips them)."""
+        columns = {r["name"] for r in self._conn.execute("PRAGMA table_info(notifications)")}
+        if "event_tag" not in columns:
+            self._conn.execute("ALTER TABLE notifications ADD COLUMN event_tag TEXT")
 
     def close(self) -> None:
         self._conn.close()
@@ -531,13 +547,41 @@ class Database:
         )
 
     def add_notification(
-        self, clip_id: int, channel: str, title: str, message: str, now: datetime
+        self,
+        clip_id: int,
+        channel: str,
+        title: str,
+        message: str,
+        now: datetime,
+        event_tag: str | None = None,
     ) -> None:
         self._conn.execute(
-            "INSERT INTO notifications (clip_id, channel, sent_at, title, message)"
-            " VALUES (?, ?, ?, ?, ?)",
-            (clip_id, channel, to_iso(now), title, message),
+            "INSERT INTO notifications (clip_id, channel, sent_at, title, message, event_tag)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (clip_id, channel, to_iso(now), title, message, event_tag),
         )
+
+    def recent_event(self, camera: str | None, since: datetime) -> str | None:
+        """Tag of the latest notification for this camera sent since ``since``."""
+        row = self._conn.execute(
+            "SELECT n.event_tag FROM notifications n JOIN clips c ON c.id = n.clip_id"
+            " WHERE c.camera IS ? AND n.sent_at >= ? AND n.event_tag IS NOT NULL"
+            " ORDER BY n.id DESC LIMIT 1",
+            (camera, to_iso(since)),
+        ).fetchone()
+        return None if row is None else str(row["event_tag"])
+
+    def event_clips(self, event_tag: str) -> tuple[int, set[str]]:
+        """How many clips an event has and every notification reason among them."""
+        rows = self._conn.execute(
+            "SELECT DISTINCT n.clip_id, d.notify_reasons FROM notifications n"
+            " LEFT JOIN descriptions d ON d.id ="
+            " (SELECT MAX(id) FROM descriptions WHERE clip_id = n.clip_id)"
+            " WHERE n.event_tag = ?",
+            (event_tag,),
+        ).fetchall()
+        reasons = {r for row in rows for r in (row["notify_reasons"] or "").split(";") if r}
+        return len({row["clip_id"] for row in rows}), reasons
 
     def latest_description_id(self, clip_id: int) -> int | None:
         row = self._conn.execute(
@@ -633,20 +677,30 @@ class Database:
         ).fetchone()
         return row is not None
 
+    _COSTS = (
+        "SELECT COALESCE(SUM(cost_usd), 0) AS total FROM ("
+        " SELECT created_at, cost_usd FROM descriptions"
+        " UNION ALL SELECT created_at, cost_usd FROM extra_costs)"
+    )
+
     def monthly_cost(self, now: datetime) -> float:
+        """AI spend of the calendar month (UTC) of ``now``: descriptions and searches."""
         row = self._conn.execute(
-            "SELECT COALESCE(SUM(cost_usd), 0) AS total FROM descriptions"
-            " WHERE substr(created_at, 1, 7) = ?",
-            (to_iso(now)[:7],),
+            self._COSTS + " WHERE substr(created_at, 1, 7) = ?", (to_iso(now)[:7],)
         ).fetchone()
         return float(row["total"])
 
     def cost_since(self, start_utc: datetime) -> float:
         row = self._conn.execute(
-            "SELECT COALESCE(SUM(cost_usd), 0) AS total FROM descriptions WHERE created_at >= ?",
-            (to_iso(start_utc),),
+            self._COSTS + " WHERE created_at >= ?", (to_iso(start_utc),)
         ).fetchone()
         return float(row["total"])
+
+    def add_extra_cost(self, kind: str, cost_usd: float, now: datetime) -> None:
+        self._conn.execute(
+            "INSERT INTO extra_costs (created_at, kind, cost_usd) VALUES (?, ?, ?)",
+            (to_iso(now), kind, cost_usd),
+        )
 
     # --- diagnostics -----------------------------------------------------------------
 

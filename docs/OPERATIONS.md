@@ -52,6 +52,24 @@ Run it now for real with `sudo systemctl start blink-cleanup.service` and check
 The **Cerca** tab searches the descriptions of every clip (all words must match; case
 and accents are ignored), optionally for one camera, newest first (100 at most).
 
+## Notifications per event and daily digest
+
+Clips of the same camera notified within `notifications.group_window_s` (180 s) of the
+previous one update the same phone notification ("Deck 15:12 · 3 clip", latest
+description, tap opens the latest clip), silently unless a clip brings a reason the
+event did not have yet (e.g. a person after an animal). At `digest.at` (21:30) a push
+sums up the day: clips, notifications, people outside, packages, vehicles, suspicious
+behaviour, animals by species, not analysed clips and AI spend. No model is called.
+
+## Natural-language search
+
+With a `search:` section in `config.yaml`, the Cerca tab shows **✨ Chiedi**: the
+question alone (no clip, no description) goes to Gemini Flash-Lite, which returns
+filters (dates, hours, cameras, animals, people, package, vehicles, suspicious,
+notified, words); the filtering runs locally. A fraction of a cent per question,
+counted in the month's spend. If the model is unreachable the page falls back to the
+keyword search.
+
 ## Pause the AI descriptions
 
 Diagnostica tab > **Analisi AI**: pause every camera or single cameras. Clips keep being
