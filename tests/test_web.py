@@ -353,3 +353,38 @@ def test_diagnostics_presence_section(
     assert "Bruno" in page and "a casa" in page and "20:20–ora" in page
     assert "Moglie" in page and "mai visto" in page
     assert "con la presenza attiva 1 clip" in page and "$0.007" in page
+
+
+@pytest.mark.parametrize(
+    ("mode", "home", "hour", "notify", "hydrogen", "why"),
+    [
+        ("observe", True, 12, False, True, "in prova"),
+        ("active", True, 12, False, False, "siete a casa"),
+        ("active", False, 12, True, False, "nessuno a casa"),
+        ("active", True, 21, True, False, "fascia serale"),
+        ("active", None, 12, False, True, "sconosciuta"),
+    ],
+)
+def test_indoor_now_rules(
+    mode: str, home: bool | None, hour: int, notify: bool, hydrogen: bool, why: str
+) -> None:
+    from blink_describer.config import PresenceConfig
+    from blink_describer.web.app import indoor_now
+
+    config = load_config(ROOT / "config.example.yaml").model_copy(
+        update={
+            "presence": PresenceConfig.model_validate(
+                {"mode": mode, "phones": {"Bruno": "aa:bb:cc:dd:ee:01"}}
+            )
+        }
+    )
+    state = indoor_now(config, home, ["Bruno"], datetime(2026, 12, 9, hour, 0))
+    assert (state.notify, state.hydrogen) == (notify, hydrogen)
+    assert why in state.why
+
+
+def test_indoor_card_on_both_tabs(client: TestClient) -> None:
+    _login(client)
+    for path in ("/", "/diagnostica"):
+        page = client.get(path).text
+        assert "Persona in casa adesso" in page

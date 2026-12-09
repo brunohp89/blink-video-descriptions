@@ -1,0 +1,15 @@
+<section class="indoor" aria-label="Persone in casa adesso">
+  <div class="indoor-who">
+    {% if indoor.presence == "home" %}🏠 A casa: {{ indoor.home_names|join(", ") }}
+    {% elif indoor.presence == "away" %}🚶 Nessuno a casa
+    {% elif indoor.presence == "unknown" %}❔ Presenza sconosciuta
+    {% else %}Presenza non configurata{% endif %}
+    {% if indoor.mode == "observe" %}<span class="muted small">(in prova)</span>{% endif %}
+  </div>
+  <div class="indoor-rules">
+    <span class="muted small">Persona in casa adesso:</span>
+    <span class="pill{% if indoor.notify %} on{% endif %}">{% if indoor.notify %}🔔 notifica{% else %}🔕 nessuna notifica{% endif %}</span>
+    <span class="pill{% if indoor.hydrogen %} cost{% endif %}">{% if indoor.hydrogen %}💲 passa a Hydrogen{% else %}niente Hydrogen{% endif %}</span>
+  </div>
+  <div class="muted small">{{ indoor.why|capitalize }}.</div>
+</section>

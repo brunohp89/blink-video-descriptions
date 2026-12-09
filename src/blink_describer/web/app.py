@@ -30,7 +30,8 @@ from blink_describer.billing import estimate_balance
 from blink_describer.config import AppConfig, ConfigError
 from blink_describer.notifiers.base import Notification, NotifyError
 from blink_describer.notifiers.webpush import WebPushNotifier, public_key_from_private
-from blink_describer.presence import PresenceIndex, stays
+from blink_describer.presence import PresenceIndex, presence_at, stays
+from blink_describer.rules.policy import decide
 from blink_describer.storage import ClipView, Database, PushSubscription, utc_now
 from blink_describer.web.auth import LoginLimiter, verify_password
 
@@ -97,6 +98,63 @@ class PresenceSummary:
     would_stop_cost: float
     stopped: int  # active mode: clips the chain stopped because someone was home
     nobody_home_indoor: int  # people inside while nobody was home
+
+
+@dataclass(frozen=True)
+class IndoorNow:
+    """What happens right now to a clip that shows only people inside the house."""
+
+    presence: str  # "home", "away", "unknown" or "off"
+    home_names: list[str]
+    mode: str  # presence mode, "off" when not configured
+    notify: bool
+    hydrogen: bool  # goes on to the stronger (paid) model
+    why: str
+
+
+def indoor_now(
+    config: AppConfig, someone_home: bool | None, home_names: list[str], local: datetime
+) -> IndoorNow:
+    """Apply the same rules as the chain and the worker to a 'people inside only' clip."""
+    presence = config.presence
+    mode = presence.mode if presence is not None else "off"
+    active = presence is not None and mode == "active"
+    nobody_home = active and presence is not None and presence.notify_indoor_when_away
+    nobody_home = nobody_home and someone_home is False
+    notify = decide(
+        config.notifications,
+        people_outside=0,
+        people_inside=1,
+        has_vehicles=False,
+        has_animals=False,
+        package=False,
+        unusual=False,
+        recorded_at_local=local,
+        nobody_home=nobody_home,
+    ).notify
+    pipeline = config.pipeline
+    escalates = pipeline is not None and pipeline.escalate_when == "no_notify"
+    escalates = escalates and pipeline is not None and len(pipeline.chain) > 1
+    home_stop = (
+        active and presence is not None and presence.skip_escalation_when_home and someone_home
+    )
+    hydrogen = bool(escalates and not notify and not home_stop)
+    n = config.notifications
+    window = f"{n.indoor_people_from:%H:%M}-{n.indoor_people_until:%H:%M}"
+    if nobody_home:
+        why = "una persona dentro senza nessuno a casa è sospetta"
+    elif notify:
+        why = f"fascia serale/notturna ({window})"
+    elif home_stop:
+        why = f"siete a casa e siamo fuori dalla fascia {window}"
+    else:
+        why = f"fuori dalla fascia {window}"
+        if mode == "observe":
+            why += "; la presenza è in prova e non cambia ancora le decisioni"
+        elif active and someone_home is None:
+            why += "; presenza sconosciuta (nessuna scansione recente)"
+    state = {True: "home", False: "away", None: "unknown"}[someone_home] if presence else "off"
+    return IndoorNow(state, home_names, mode, notify, hydrogen, why)
 
 
 @dataclass(frozen=True)
@@ -367,6 +425,7 @@ def create_app(
         with database() as db:
             views = db.clip_views(start, end, camera or None, limit=web.page_size * 10)
             cameras = db.cameras()
+            indoor = current_indoor(db)
         views = [v for v in views if matches_kind(v, kind)]
 
         def link(**changes: str | None) -> str:
@@ -392,6 +451,7 @@ def create_app(
                 "link": link,
                 "push_ready": vapid_public is not None,
                 "tab": "video",
+                "indoor": indoor,
             },
         )
 
@@ -434,6 +494,7 @@ def create_app(
             estimate = estimate_balance(db)
             month_cost = db.monthly_cost(now())
             presence = presence_summary(db, start)
+            indoor = current_indoor(db)
         rows = [
             (model_label(u.provider, u.model) or "Non analizzate (tante clip ravvicinate)", u)
             for u in usage
@@ -458,8 +519,21 @@ def create_app(
                 "threshold": config.cloud.low_balance_alert_usd,
                 "month_cost": month_cost,
                 "presence": presence,
+                "indoor": indoor,
             },
         )
+
+    def current_indoor(db: Database) -> IndoorNow:
+        current = now()
+        cfg = config.presence
+        home: bool | None = None
+        names: list[str] = []
+        if cfg is not None and cfg.mode != "off":
+            home = presence_at(db, cfg, current)
+            grace = timedelta(minutes=cfg.home_grace_min)
+            recent = db.presence_scans(current - grace, current)
+            names = sorted({n for _when, seen in recent for n in seen})
+        return indoor_now(config, home, names, current.astimezone(tz))
 
     def presence_summary(db: Database, start: datetime | None) -> PresenceSummary | None:
         cfg = config.presence

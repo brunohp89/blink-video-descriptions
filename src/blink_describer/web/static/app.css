@@ -81,3 +81,9 @@ a { color: inherit; text-decoration: none; }
 .stats tfoot th { border-bottom: 0; }
 .stats .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .details.flush { margin: 0; }
+.indoor { margin: 10px 12px 0; padding: 10px 12px; background: var(--card); border: 1px solid var(--border);
+  border-radius: 12px; display: grid; gap: 6px; font-size: 15px; }
+.indoor-rules { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.pill { font-size: 13px; padding: 3px 10px; border-radius: 999px; background: var(--chip); }
+.pill.on { background: var(--alert); color: #111; }
+.pill.cost { background: #dc2626; color: #fff; }
