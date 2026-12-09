@@ -13,6 +13,9 @@ $ErrorActionPreference = "Stop"
 $TaskName = "Blink GPU agent"
 $Repo = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $Pythonw = Join-Path $Repo ".venv\Scripts\pythonw.exe"
+# Full account name (COMPUTER\user or DOMAIN\user): a bare user name is rejected by
+# Task Scheduler on PCs signed in with a Microsoft account.
+$Me = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 
 if ($Remove) {
     Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
@@ -32,12 +35,12 @@ Get-ChildItem ([Environment]::GetFolderPath("Startup")) -Filter "*gpu_agent*" -E
 
 $action = New-ScheduledTaskAction -Execute $Pythonw `
     -Argument "-m blink_describer.gpu_agent --log-file gpu_agent.log" -WorkingDirectory $Repo
-$trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+$trigger = New-ScheduledTaskTrigger -AtLogOn -User $Me
 $trigger.Delay = "PT30S"   # let the network and the NVIDIA driver come up
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
     -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 `
     -RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew
-$principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
+$principal = New-ScheduledTaskPrincipal -UserId $Me -LogonType Interactive -RunLevel Limited
 
 Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings `
     -Principal $principal -Description "GPU status agent for the Blink describer on the Raspberry Pi" `
