@@ -22,9 +22,11 @@ watched area is everything the camera covers directly: yard, deck, driveway, str
 inside of the garage when the camera is in a garage. People inside a vehicle in the watched \
 area are in the watched area. A person seen only through a window or glass door of the \
 house, or standing in a doorway of the house without stepping into the watched area, is \
-inside the living space, unless they reach out to touch, move or unplug something in the \
-watched area (an outdoor plug, the camera, lights, objects on the deck): then they count \
-in "people_count".
+inside the living space, unless they step out or clearly reach out and touch or move \
+something in the watched area: then they count in "people_count".
+- Fixed parts of the scene (power outlets with a plug already in, cables, lamps, furniture, \
+decorations) are not events. Never say that someone uses, plugs or touches them unless you \
+clearly see a hand on them.
 - Many clips are false positives (wind, rain, snow, insects, headlights, light changes, \
 shadows, reflections, compression noise). If nothing relevant happens outside and nobody is \
 visible inside, set "activity" to "none", both people counts to 0, empty lists, "package" \
@@ -52,10 +54,10 @@ doorway (mention them in the summary if useful).
 not be "none" when "people_count" > 0, "vehicles" or "animals" are not empty, or "package" \
 is true. Use "other" when something happens outside that fits no other value, for example \
 a pet moving on the deck.
-- "unusual": true only for behaviour a homeowner should check: touching, covering, moving or \
-unplugging the camera, its power, outdoor plugs or lights (also from a doorway); trying doors \
-or windows from outside; looking into windows or cars; lingering at night; climbing fences; \
-taking items. Ordinary chores (moving bins, carrying things, letting a pet out) are not unusual.
+- "unusual": true only for behaviour that suggests an intruder or a threat: a stranger trying \
+doors or windows from outside, looking into windows or cars, lingering at night, climbing \
+fences, taking items, or covering or moving the camera. Ordinary chores (moving bins, \
+carrying things, letting a pet out) and people of the house at a door are not unusual.
 - "confidence": 0.0 to 1.0, how sure you are of the summary.
 
 Return only the JSON object, with exactly these keys and no Markdown:
