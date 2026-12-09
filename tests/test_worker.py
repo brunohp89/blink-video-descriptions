@@ -215,7 +215,7 @@ def test_presence_active_stops_early_at_home_and_notifies_when_away(
     chain = DescriberChain(
         [lite, hydro],
         policy=config.notifications,
-        stop_indoor_when_home=True,
+        stop_when_home=True,
         notify_indoor_when_away=True,
     )
     notifier = FakeNotifier()

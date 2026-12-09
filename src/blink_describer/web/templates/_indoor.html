@@ -11,5 +11,9 @@
     <span class="pill{% if indoor.notify %} on{% endif %}">{% if indoor.notify %}🔔 notifica{% else %}🔕 nessuna notifica{% endif %}</span>
     <span class="pill{% if indoor.hydrogen %} cost{% endif %}">{% if indoor.hydrogen %}💲 passa a Hydrogen{% else %}niente Hydrogen{% endif %}</span>
   </div>
+  <div class="indoor-rules">
+    <span class="muted small">Clip vuota adesso:</span>
+    <span class="pill{% if indoor.empty_hydrogen %} cost{% endif %}">{% if indoor.empty_hydrogen %}💲 passa a Hydrogen{% else %}niente Hydrogen{% endif %}</span>
+  </div>
   <div class="muted small">{{ indoor.why|capitalize }}.</div>
 </section>

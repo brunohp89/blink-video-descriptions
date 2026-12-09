@@ -126,7 +126,7 @@ def test_policy_people_inside_notify_when_nobody_home() -> None:
 
 def test_chain_stops_on_people_inside_when_someone_home() -> None:
     lite, hydro = FakeDescriber("lite", INSIDE_ONLY), FakeDescriber("hydro", TAMPERING)
-    chain = DescriberChain([lite, hydro], stop_indoor_when_home=True, notify_indoor_when_away=True)
+    chain = DescriberChain([lite, hydro], stop_when_home=True, notify_indoor_when_away=True)
     home = chain.describe(_request_at(11), someone_home=True)
     assert home.path == "lite:home" and not hydro.calls
 
@@ -141,3 +141,17 @@ def test_chain_ignores_presence_when_not_enabled() -> None:
     lite, hydro = FakeDescriber("lite", INSIDE_ONLY), FakeDescriber("hydro", TAMPERING)
     result = DescriberChain([lite, hydro]).describe(_request_at(11), someone_home=True)
     assert result.path == "lite:no-notify > hydro:found"
+
+
+def test_empty_clips_stop_by_day_when_someone_home() -> None:
+    from tests.test_chain import QUIET
+
+    def path(hour: int, someone_home: bool | None) -> str:
+        lite, hydro = FakeDescriber("lite", QUIET), FakeDescriber("hydro", QUIET)
+        chain = DescriberChain([lite, hydro], stop_when_home=True, notify_indoor_when_away=True)
+        return chain.describe(_request_at(hour), someone_home=someone_home).path
+
+    assert path(11, True) == "lite:home"  # day, someone home: no Hydrogen
+    assert path(22, True) == "lite:quiet > hydro:quiet"  # night: goes on
+    assert path(11, False) == "lite:quiet > hydro:quiet"  # nobody home: goes on
+    assert path(11, None) == "lite:quiet > hydro:quiet"  # presence unknown: as before

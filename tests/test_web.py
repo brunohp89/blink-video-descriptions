@@ -381,6 +381,8 @@ def test_indoor_now_rules(
     state = indoor_now(config, home, ["Bruno"], datetime(2026, 12, 9, hour, 0))
     assert (state.notify, state.hydrogen) == (notify, hydrogen)
     assert why in state.why
+    # Empty clips stop only by day with someone home (active presence).
+    assert state.empty_hydrogen == (not (mode == "active" and home is True and hour == 12))
 
 
 def test_indoor_card_on_both_tabs(client: TestClient) -> None:

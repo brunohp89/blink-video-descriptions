@@ -44,7 +44,7 @@ from blink_describer.nlsearch import (
 from blink_describer.notifiers.base import Notification, NotifyError
 from blink_describer.notifiers.webpush import WebPushNotifier, public_key_from_private
 from blink_describer.presence import PresenceIndex, presence_at, stays
-from blink_describer.rules.policy import decide
+from blink_describer.rules.policy import decide, in_time_window
 from blink_describer.storage import (
     ClipView,
     Database,
@@ -204,6 +204,7 @@ class IndoorNow:
     notify: bool
     hydrogen: bool  # goes on to the stronger (paid) model
     why: str
+    empty_hydrogen: bool = True  # an empty clip goes on to the stronger model
 
 
 def indoor_now(
@@ -234,6 +235,8 @@ def indoor_now(
     )
     hydrogen = bool(escalates and not notify and not home_stop)
     n = config.notifications
+    night = in_time_window(local.time(), n.indoor_people_from, n.indoor_people_until)
+    empty_hydrogen = bool(escalates and not (home_stop and not night))
     window = f"{n.indoor_people_from:%H:%M}-{n.indoor_people_until:%H:%M}"
     if nobody_home:
         why = "una persona dentro senza nessuno a casa è sospetta"
@@ -248,7 +251,7 @@ def indoor_now(
         elif active and someone_home is None:
             why += "; presenza sconosciuta (nessuna scansione recente)"
     state = {True: "home", False: "away", None: "unknown"}[someone_home] if presence else "off"
-    return IndoorNow(state, home_names, mode, notify, hydrogen, why)
+    return IndoorNow(state, home_names, mode, notify, hydrogen, why, empty_hydrogen)
 
 
 @dataclass(frozen=True)

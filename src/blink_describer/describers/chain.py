@@ -13,10 +13,12 @@ local model when the PC is free, otherwise starts from Flash-Lite, and only call
 Hydrogen for clips that the previous models would not notify.
 
 Presence (``someone_home``, from the phones on the home Wi-Fi): with
-``stop_indoor_when_home`` a clip that would not notify but shows people inside stops
-while someone is home (it is almost always one of the family), saving the stronger
-model; with ``notify_indoor_when_away`` people inside notify when nobody is home, so
-such a clip stops there too because it notifies.
+``stop_when_home``, while someone is home a clip stops at the first describer that
+answers when it would not notify and shows only people inside (almost always one of
+the family) or nothing at all, saving the stronger, paid models. For empty clips this
+applies only outside the evening/night window (``indoor_people_from``-``until``): at
+night an empty clip still goes on. With ``notify_indoor_when_away`` people inside
+notify when nobody is home, so such a clip stops there too because it notifies.
 """
 
 from __future__ import annotations
@@ -24,12 +26,13 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Literal
 
 from blink_describer.config import NotificationPolicyConfig
 from blink_describer.describers.base import Describer, DescribeRequest, DescribeResult
 from blink_describer.describers.schema import ClipDescription
-from blink_describer.rules.policy import decide_for_description
+from blink_describer.rules.policy import decide_for_description, in_time_window
 
 EscalateWhen = Literal["no_notify", "quiet", "never"]
 
@@ -85,7 +88,7 @@ class DescriberChain:
         describers: Sequence[Describer],
         escalate_when: EscalateWhen = "no_notify",
         policy: NotificationPolicyConfig | None = None,
-        stop_indoor_when_home: bool = False,
+        stop_when_home: bool = False,
         notify_indoor_when_away: bool = False,
     ) -> None:
         if not describers:
@@ -93,7 +96,7 @@ class DescriberChain:
         self._describers = list(describers)
         self._escalate_when: EscalateWhen = escalate_when
         self._policy = policy or NotificationPolicyConfig()
-        self._stop_indoor_when_home = stop_indoor_when_home
+        self._stop_when_home = stop_when_home
         self._notify_indoor_when_away = notify_indoor_when_away
 
     def needs_keyframes(self, allow_cloud: bool = True) -> bool:
@@ -110,23 +113,35 @@ class DescriberChain:
         self, description: ClipDescription, request: DescribeRequest, someone_home: bool | None
     ) -> str | None:
         """Why the clip goes to the next describer, None to stop here, or ``"home"`` to
-        stop because only people inside were seen while someone is home."""
-        if self._escalate_when == "quiet" and is_quiet(description):
+        stop because someone is home and the clip is empty or shows only people inside."""
+        when = request.context.recorded_at_local
+        quiet = is_quiet(description)
+        if quiet and self._daytime_at_home(someone_home, when):
+            return "home"
+        if self._escalate_when == "quiet" and quiet:
             return "quiet"
         if self._escalate_when == "no_notify":
-            when = request.context.recorded_at_local
             decision = decide_for_description(
                 self._policy, description, when, nobody_home=self.nobody_home(someone_home)
             )
             if not decision.notify:
                 if (
-                    self._stop_indoor_when_home
+                    self._stop_when_home
                     and someone_home is True
                     and description.people_indoor_visible > 0
                 ):
                     return "home"
-                return "quiet" if is_quiet(description) else "no-notify"
+                return "quiet" if quiet else "no-notify"
         return None
+
+    def _daytime_at_home(self, someone_home: bool | None, when: datetime | None) -> bool:
+        """Someone is home and the clip is outside the evening/night window."""
+        if not self._stop_when_home or someone_home is not True or when is None:
+            return False
+        policy = self._policy
+        return not in_time_window(
+            when.time(), policy.indoor_people_from, policy.indoor_people_until
+        )
 
     def describe(
         self,

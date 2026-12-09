@@ -272,6 +272,8 @@ class PresenceConfig(_StrictModel):
     # A phone counts as home for this long after it was last seen (sleeping phones do
     # not always answer).
     home_grace_min: float = Field(default=20.0, gt=0)
+    # Someone home: a clip with only people inside (any time) or nothing at all (outside
+    # the evening/night window) stops at the first describer instead of going on.
     skip_escalation_when_home: bool = True
     notify_indoor_when_away: bool = True
 
