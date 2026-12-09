@@ -442,3 +442,5 @@ def test_download_pause_and_describe_now(client: TestClient, tmp_path: Path) -> 
     assert db.job_status(3, "describe_now") == "pending"
     assert "Analisi richiesta" in client.get("/clip/3").text
     assert client.post("/api/clip/999/describe", headers=headers).status_code == 404
+    described = client.get("/clip/1").text  # already described: re-analyse
+    assert "Rianalizza" in described and 'data-reanalyse="true"' in described

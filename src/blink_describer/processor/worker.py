@@ -205,6 +205,9 @@ class Worker:
                 age.total_seconds() / 60,
             )
             notify = False
+        if notify and forced and self._db.was_notified(clip.id):
+            logger.info("clip %d re-analysed: already notified, not again", clip.id)
+            notify = False
         self._db.add_description(
             clip_id=clip.id,
             backend=final.backend,

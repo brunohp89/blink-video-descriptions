@@ -461,6 +461,12 @@ class Database:
             (clip_id, channel, to_iso(now), title, message),
         )
 
+    def was_notified(self, clip_id: int) -> bool:
+        row = self._conn.execute(
+            "SELECT 1 FROM notifications WHERE clip_id = ? LIMIT 1", (clip_id,)
+        ).fetchone()
+        return row is not None
+
     def monthly_cost(self, now: datetime) -> float:
         row = self._conn.execute(
             "SELECT COALESCE(SUM(cost_usd), 0) AS total FROM descriptions"

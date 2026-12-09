@@ -498,7 +498,8 @@ def create_app(
             {
                 "clip": view,
                 "describe_pending": pending,
-                "can_describe": view.summary is None and view.chain_path is not None,
+                # Any clip already processed once (described or not) can be (re)analysed.
+                "can_describe": view.chain_path is not None,
                 "local": local,
                 "day_label": day_label(local.date(), local_today()),
                 "badges": badges(view),

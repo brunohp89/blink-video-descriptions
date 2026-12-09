@@ -130,6 +130,8 @@ function setupDescribeButton() {
   const button = document.querySelector("[data-describe-clip]");
   if (!button) return;
   button.addEventListener("click", async () => {
+    if (button.dataset.reanalyse === "true" &&
+        !window.confirm("Rianalizzare questa clip? Costa al massimo circa 1 centesimo e sostituisce la descrizione attuale.")) return;
     button.disabled = true;
     try {
       await api("POST", `/api/clip/${button.dataset.describeClip}/describe`);

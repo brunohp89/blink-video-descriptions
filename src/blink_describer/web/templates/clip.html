@@ -17,7 +17,7 @@
   <div class="clip-actions">
     <a class="action" href="/media/clip/{{ clip.id }}?download=1" download>⬇ Scarica video</a>
     {% if describe_pending %}<span class="action muted">⏳ Analisi richiesta…</span>
-    {% elif can_describe %}<button class="action" type="button" data-describe-clip="{{ clip.id }}">✨ Analizza ora</button>{% endif %}
+    {% elif can_describe %}<button class="action" type="button" data-describe-clip="{{ clip.id }}"{% if clip.summary %} data-reanalyse="true"{% endif %}>{% if clip.summary %}🔁 Rianalizza{% else %}✨ Analizza ora{% endif %}</button>{% endif %}
   </div>
   {% if badges %}<div class="badges">{% for b in badges %}<span class="badge">{{ b.icon }} {{ b.label }}</span>{% endfor %}</div>{% endif %}
   <dl class="details">

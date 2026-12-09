@@ -272,3 +272,21 @@ def test_pause_state_storage(tmp_path: Path) -> None:
     db.set_paused(None, False)
     db.set_paused("Deck", False)
     assert db.pause_state() == (False, set())
+
+
+def test_reanalysis_replaces_description_without_notifying_twice(
+    tmp_path: Path, synthetic_clip: Path
+) -> None:
+    db = Database(tmp_path / "db.sqlite")
+    clip_id = _add_clip(db, tmp_path, synthetic_clip, RECORDED)
+    notifier = FakeNotifier()
+    lite = FakeDescriber("lite", VALID_JSON, cost=0.0004)
+    worker = _worker(_config(), db, [lite], notifier, RECORDED + timedelta(seconds=25))
+    assert worker.run_once() and worker.run_once()  # describe + notify
+    assert len(notifier.sent) == 1
+
+    db.requeue(clip_id, "describe_now", RECORDED)  # 'Rianalizza' in the app
+    assert worker.run_once()
+    record = db.latest_description(clip_id)
+    assert record is not None and not record.notify and len(lite.calls) == 2
+    assert not worker.run_once() and len(notifier.sent) == 1
