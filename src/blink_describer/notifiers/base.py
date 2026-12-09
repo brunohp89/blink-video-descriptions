@@ -24,6 +24,8 @@ class Notification:
     tag: str | None = None
     # Replace an earlier notification without sound or vibration.
     silent: bool = False
+    # What kind of notification it is; phones can opt out of some (e.g. "digest").
+    category: str | None = None
 
 
 class Notifier(Protocol):

@@ -94,6 +94,11 @@ class SubscriptionIn(BaseModel):
     keys: dict[str, str]
 
 
+class PushPrefsIn(BaseModel):
+    endpoint: str = Field(max_length=2000)
+    digest: bool | None = None  # None: only read the current preferences
+
+
 class FeedbackIn(BaseModel):
     correct: bool
     people_outside: int = Field(default=0, ge=0, le=50)
@@ -707,6 +712,9 @@ def create_app(
                 "space": space_rows(ssd_usage(config.paths.data_dir), image),
                 "cleanup": cleanup_view(cleanup_raw),
                 "keep_days": config.storage.keep_days,
+                "digest_at": config.digest.at.strftime("%H:%M")
+                if config.digest.enabled
+                else "disattivato",
             },
         )
 
@@ -980,6 +988,18 @@ def create_app(
         with database() as db:
             db.add_balance(round(body.amount_usd, 2), now())
         return {"ok": True}
+
+    @app.post("/api/push/prefs")
+    def push_prefs(request: Request, body: PushPrefsIn) -> dict[str, bool]:
+        """Read or change the preferences of the phone calling (by its push endpoint)."""
+        require_api(request)
+        with database() as db:
+            if body.digest is not None:
+                db.set_push_digest(body.endpoint, body.digest)
+            prefs = db.push_prefs(body.endpoint)
+        if prefs is None:
+            raise HTTPException(status_code=404, detail="this phone has no notifications")
+        return prefs
 
     @app.post("/api/push/test")
     def push_test(request: Request) -> dict[str, bool]:

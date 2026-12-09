@@ -82,7 +82,8 @@ class WebPushNotifier:
             raise NotifyError(f"database {self._db_path} not found")
         db = Database(self._db_path)
         try:
-            for endpoint in self._deliver(db.push_subscriptions(), notification):
+            subscriptions = db.push_subscriptions(notification.category)
+            for endpoint in self._deliver(subscriptions, notification):
                 logger.info("removing expired push subscription")
                 db.remove_push_subscription(endpoint)
         finally:

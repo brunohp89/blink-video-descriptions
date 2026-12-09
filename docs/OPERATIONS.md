@@ -60,6 +60,9 @@ description, tap opens the latest clip), silently unless a clip brings a reason 
 event did not have yet (e.g. a person after an animal). At `digest.at` (21:30) a push
 sums up the day: clips, notifications, people outside, packages, vehicles, suspicious
 behaviour, animals by species, not analysed clips and AI spend. No model is called.
+Each phone chooses whether it gets the digest (Diagnostica > **Notifiche su questo
+telefono**, shown only on a phone with notifications on); clip notifications and
+system alerts always go to every phone.
 
 ## Natural-language search
 

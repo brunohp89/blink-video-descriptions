@@ -118,6 +118,15 @@
     <p class="small"><a class="link" href="/feedback.csv" download>⬇ Scarica tutte le valutazioni (CSV)</a></p>
   </section>
 
+  <section class="panel" id="phone-prefs" hidden>
+    <h2>Notifiche su questo telefono</h2>
+    <label class="toggle-row">
+      <span>Riepilogo serale<span class="muted small"> · {{ digest_at }}</span></span>
+      <input id="pref-digest" type="checkbox" class="switch">
+    </label>
+    <p class="muted small">Vale solo per questo telefono: sull'altro si sceglie dall'app di quel telefono. Le notifiche delle clip e gli avvisi di sistema arrivano sempre.</p>
+  </section>
+
   <section class="panel" id="analisi">
     <h2>Analisi AI</h2>
     <p class="muted small">In pausa i video vengono comunque registrati e archiviati, ma non descritti: niente costi e niente notifiche. Le clip in pausa si possono analizzare una per una dalla loro pagina.</p>

@@ -126,3 +126,6 @@ a { color: inherit; text-decoration: none; }
   border: 1px solid var(--border); background: var(--card); color: var(--text); }
 .search button { font-size: 18px; padding: 0 14px; border-radius: 12px; border: 0; background: var(--accent); color: #fff; }
 .search button.ask { font-size: 15px; background: #7c3aed; white-space: nowrap; }
+#phone-prefs[hidden] { display: none; }
+.switch { width: 44px; height: 24px; accent-color: var(--accent); }
+label.toggle-row { cursor: pointer; }

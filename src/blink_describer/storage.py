@@ -80,7 +80,8 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
     p256dh TEXT NOT NULL,
     auth TEXT NOT NULL,
     user_agent TEXT,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    digest INTEGER NOT NULL DEFAULT 1   -- this phone wants the evening digest
 );
 
 CREATE TABLE IF NOT EXISTS notifications (
@@ -305,6 +306,11 @@ class Database:
         columns = {r["name"] for r in self._conn.execute("PRAGMA table_info(notifications)")}
         if "event_tag" not in columns:
             self._conn.execute("ALTER TABLE notifications ADD COLUMN event_tag TEXT")
+        columns = {r["name"] for r in self._conn.execute("PRAGMA table_info(push_subscriptions)")}
+        if "digest" not in columns:
+            self._conn.execute(
+                "ALTER TABLE push_subscriptions ADD COLUMN digest INTEGER NOT NULL DEFAULT 1"
+            )
 
     def close(self) -> None:
         self._conn.close()
@@ -867,9 +873,26 @@ class Database:
             self._conn.execute("SELECT COUNT(*) AS n FROM push_subscriptions").fetchone()["n"]
         )
 
-    def push_subscriptions(self) -> list[PushSubscription]:
-        rows = self._conn.execute("SELECT endpoint, p256dh, auth FROM push_subscriptions")
+    def push_subscriptions(self, category: str | None = None) -> list[PushSubscription]:
+        """Phones to notify; for the ``digest`` category only those that want it."""
+        sql = "SELECT endpoint, p256dh, auth FROM push_subscriptions"
+        if category == "digest":
+            sql += " WHERE digest = 1"
+        rows = self._conn.execute(sql)
         return [PushSubscription(r["endpoint"], r["p256dh"], r["auth"]) for r in rows]
+
+    def push_prefs(self, endpoint: str) -> dict[str, bool] | None:
+        """Preferences of one phone (by its push endpoint); None if not subscribed."""
+        row = self._conn.execute(
+            "SELECT digest FROM push_subscriptions WHERE endpoint = ?", (endpoint,)
+        ).fetchone()
+        return None if row is None else {"digest": bool(row["digest"])}
+
+    def set_push_digest(self, endpoint: str, wanted: bool) -> bool:
+        cur = self._conn.execute(
+            "UPDATE push_subscriptions SET digest = ? WHERE endpoint = ?", (int(wanted), endpoint)
+        )
+        return cur.rowcount > 0
 
     # --- web queries -----------------------------------------------------------------
 

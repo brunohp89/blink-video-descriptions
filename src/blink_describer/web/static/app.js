@@ -181,9 +181,35 @@ function setupFeedback() {
   });
 }
 
+async function setupPhonePrefs() {
+  const panel = document.getElementById("phone-prefs");
+  const digest = document.getElementById("pref-digest");
+  if (!panel || !digest || !("serviceWorker" in navigator) || !("PushManager" in window)) return;
+  const registration = await navigator.serviceWorker.ready;
+  const sub = await registration.pushManager.getSubscription();
+  if (!sub || Notification.permission !== "granted") return;  // no notifications here
+  try {
+    const prefs = await api("POST", "/api/push/prefs", { endpoint: sub.endpoint });
+    digest.checked = prefs.digest;
+    panel.hidden = false;
+  } catch (error) {
+    return;  // not registered on the server (e.g. turned off): nothing to choose
+  }
+  digest.addEventListener("change", async () => {
+    try {
+      await api("POST", "/api/push/prefs", { endpoint: sub.endpoint, digest: digest.checked });
+      toast(digest.checked ? "Riepilogo serale attivo su questo telefono" : "Riepilogo serale disattivato su questo telefono");
+    } catch (error) {
+      digest.checked = !digest.checked;
+      toast("Errore: " + error.message);
+    }
+  });
+}
+
 setupPauseToggles();
 setupDescribeButton();
 setupFeedback();
+setupPhonePrefs();
 
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/sw.js", { scope: "/" }).then(setupPush).catch(() => {});

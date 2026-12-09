@@ -104,6 +104,7 @@ class DigestSender:
             priority=2,
             tags=("clipboard",),
             tag="digest",
+            category="digest",
             click_url=f"{web.base_url.rstrip('/')}/?day={local.date().isoformat()}"
             if web
             else None,

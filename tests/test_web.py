@@ -626,3 +626,71 @@ def test_apply_filters_hours_flags_and_words(tmp_path: Path, synthetic_clip: Pat
     ]  # unknown camera names are ignored
     label = describe_filters(SearchFilters(hour_from=22, hour_to=6, people_outside=False))
     assert label == "ore 22-06 · senza persone fuori"
+
+
+def test_digest_preference_per_phone(client: TestClient, tmp_path: Path) -> None:
+    _login(client)
+    headers = {"X-Requested-With": "fetch"}
+    for endpoint in ("https://push/bruno", "https://push/moglie"):
+        sub = {"endpoint": endpoint, "keys": {"p256dh": "k", "auth": "a"}}
+        assert client.post("/api/push/subscription", json=sub, headers=headers).status_code == 200
+    prefs = client.post(
+        "/api/push/prefs", json={"endpoint": "https://push/moglie"}, headers=headers
+    )
+    assert prefs.json() == {"digest": True}  # on by default
+    off = {"endpoint": "https://push/moglie", "digest": False}
+    assert client.post("/api/push/prefs", json=off, headers=headers).json() == {"digest": False}
+    unknown = {"endpoint": "https://push/nobody"}
+    assert client.post("/api/push/prefs", json=unknown, headers=headers).status_code == 404
+    assert client.post("/api/push/prefs", json=unknown).status_code == 403  # CSRF header
+    assert 'id="phone-prefs" hidden' in client.get("/diagnostica").text
+
+    db = Database(tmp_path / "data" / "db.sqlite")
+    everyone = {s.endpoint for s in db.push_subscriptions()}
+    digest = {s.endpoint for s in db.push_subscriptions("digest")}
+    assert everyone == {"https://push/bruno", "https://push/moglie"}
+    assert digest == {"https://push/bruno"}
+    sub = PushSubscription("https://push/moglie", "k2", "a2")  # phone re-subscribes
+    db.add_push_subscription(sub, None, NOW)
+    assert db.push_prefs("https://push/moglie") == {"digest": False}  # choice kept
+
+
+def test_webpush_skips_phones_without_digest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("WEB_VAPID_PRIVATE_KEY", PRIVATE)
+    db_path = tmp_path / "db.sqlite"
+    db = Database(db_path)
+    for endpoint in ("https://push/a", "https://push/b"):
+        db.add_push_subscription(PushSubscription(endpoint, "k", "a"), None, NOW)
+    db.set_push_digest("https://push/b", False)
+    sent: list[str] = []
+
+    def sender(**kwargs: Any) -> None:
+        sent.append(kwargs["subscription_info"]["endpoint"])
+
+    notifier = WebPushNotifier(WebConfig(), db_path, sender=sender)
+    notifier.send(Notification("Riepilogo", "...", category="digest"))
+    assert sent == ["https://push/a"]
+    notifier.send(Notification("Deck 21:00", "Una volpe."))
+    assert sent[1:] == ["https://push/a", "https://push/b"]
+
+
+def test_migration_adds_new_columns(tmp_path: Path) -> None:
+    import sqlite3
+
+    path = tmp_path / "old.sqlite"
+    old = sqlite3.connect(path)
+    old.executescript(
+        "CREATE TABLE push_subscriptions (endpoint TEXT PRIMARY KEY, p256dh TEXT NOT NULL,"
+        " auth TEXT NOT NULL, user_agent TEXT, created_at TEXT NOT NULL);"
+        "INSERT INTO push_subscriptions VALUES ('https://push/x', 'k', 'a', NULL, 'now');"
+        "CREATE TABLE notifications (id INTEGER PRIMARY KEY, clip_id INTEGER NOT NULL,"
+        " channel TEXT NOT NULL, sent_at TEXT NOT NULL, title TEXT NOT NULL,"
+        " message TEXT NOT NULL);"
+    )
+    old.commit()
+    old.close()
+    db = Database(path)
+    assert db.push_prefs("https://push/x") == {"digest": True}
+    assert db.recent_event("Deck", NOW) is None
