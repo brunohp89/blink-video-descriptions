@@ -7,7 +7,7 @@ set -euo pipefail
 # Start order; stop runs it backwards. The watchdog timer goes down first and up last,
 # otherwise it would restart what you are stopping.
 CHAIN=(blink-gadget.service blink-describer.service blink-web.service)
-SHOWN=(mnt-ssd.mount "${CHAIN[@]}" blink-watchdog.timer cloudflared.service)
+SHOWN=(mnt-ssd.mount "${CHAIN[@]}" blink-watchdog.timer blink-cleanup.timer cloudflared.service)
 
 need_root() {
   if [[ $EUID -ne 0 ]]; then
@@ -22,7 +22,7 @@ case "${1:-status}" in
       printf '%-26s %s\n' "$unit" "$(systemctl is-active "$unit" || true)"
     done
     echo
-    systemctl list-timers blink-watchdog.timer --no-pager | head -2
+    systemctl list-timers blink-watchdog.timer blink-cleanup.timer --no-pager | head -3
     ;;
   stop)
     need_root stop

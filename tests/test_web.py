@@ -487,3 +487,60 @@ def test_feedback_flow_and_export(client: TestClient, tmp_path: Path) -> None:
     labels_path.write_text(csv_text)
     label = load_labels(labels_path)["2026/12/07/clip1.mp4"]
     assert label.animals == frozenset({"squirrel"}) and label.people_outside == 0
+
+
+def test_search(client: TestClient, tmp_path: Path) -> None:
+    assert client.get("/cerca?q=cane", follow_redirects=False).status_code == 303
+    _login(client)
+    empty = client.get("/cerca").text
+    assert 'class="tab active" href="/cerca"' in empty and "Maiuscole e accenti" in empty
+
+    page = client.get("/cerca?q=CANE").text  # case-insensitive
+    assert "Un cane attraversa la terrazza." in page and "Una persona entra" not in page
+    assert "1 clip con" in page and "07/12 20:30" in page  # results show the date
+
+    both = client.get("/cerca?q=persona+garage").text  # every term must match
+    assert "Una persona entra nel garage." in both and "Un cane" not in both
+    assert "Nessuna clip trovata" in client.get("/cerca?q=persona+cane").text
+    assert "Nessuna clip trovata" in client.get("/cerca?q=%25%25").text  # no LIKE wildcard
+    assert "Un cane" in client.get("/cerca?q=terrazza&camera=Deck").text
+    assert "Nessuna clip" in client.get("/cerca?q=terrazza&camera=Garage").text
+
+
+def test_search_folds_accents(tmp_path: Path) -> None:
+    from blink_describer.storage import fold
+
+    assert fold("Perché c'È") == "perche c'e"
+    db = Database(tmp_path / "db.sqlite")
+    rel = "blink/a.mp4"
+    db.ledger_observe(rel, 1, 1.0, NOW)
+    clip_id = db.add_clip(
+        camera="Deck",
+        recorded_at_utc=NOW,
+        duration_s=4,
+        rel_path=rel,
+        archive_path=tmp_path / "a.mp4",
+        size_bytes=1,
+        sha256="x",
+        source="t",
+        now=NOW,
+    )
+    db.add_description(
+        clip_id=clip_id,
+        backend="b",
+        provider="gemini",
+        model="m",
+        summary="Un uomo è sulla terrazza: 100% visibile.",
+        description={},
+        raw_text=None,
+        chain_path="b:found",
+        throttled=False,
+        latency_ms=1,
+        cost_usd=0,
+        notify=False,
+        notify_reasons=(),
+        now=NOW,
+    )
+    assert [v.id for v in db.search_clips(["UOMO", "e"])] == [clip_id]
+    assert [v.id for v in db.search_clips(["100%"])] == [clip_id]
+    assert db.search_clips(["10_%"]) == []

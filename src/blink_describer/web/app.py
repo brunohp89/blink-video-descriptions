@@ -12,6 +12,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import io
+import json
 import logging
 import os
 import re
@@ -31,6 +32,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from blink_describer.billing import estimate_balance
 from blink_describer.config import AppConfig, ConfigError
+from blink_describer.disk import Usage, image_usage, ssd_usage
 from blink_describer.notifiers.base import Notification, NotifyError
 from blink_describer.notifiers.webpush import WebPushNotifier, public_key_from_private
 from blink_describer.presence import PresenceIndex, presence_at, stays
@@ -536,6 +538,35 @@ def create_app(
             },
         )
 
+    @app.get("/cerca", response_model=None)
+    def search(request: Request, q: str = "", camera: str | None = None) -> Response:
+        if not logged_in(request):
+            return login_redirect(request)
+        query = " ".join(q.split())[:100]
+        terms = [t for t in query.split(" ") if len(t) >= 2][:8]
+        limit = 100
+        with database() as db:
+            views = db.search_clips(terms, camera or None, limit=limit) if terms else []
+            cameras = db.cameras()
+
+        def link(cam: str | None) -> str:
+            params = {"q": query, "camera": cam}
+            return "/cerca?" + urlencode({k: v for k, v in params.items() if v})
+
+        return templates.TemplateResponse(
+            request,
+            "search.html",
+            {
+                "tab": "cerca",
+                "q": query if terms else "",
+                "camera": camera,
+                "cameras": cameras,
+                "link": link,
+                "limit": limit,
+                "clips": [(v, v.recorded_at_utc.astimezone(tz), badges(v)) for v in views],
+            },
+        )
+
     @app.get("/clip/{clip_id}", response_model=None)
     def clip_page(request: Request, clip_id: int) -> Response:
         if not logged_in(request):
@@ -597,6 +628,8 @@ def create_app(
             indoor = current_indoor(db)
             pause = pause_state(db)
             feedback = feedback_summary(db, start)
+            image = image_usage(db)
+            cleanup_raw = db.get_setting("cleanup_last")
         rows = [
             (model_label(u.provider, u.model) or "Non analizzate (pausa o clip ravvicinate)", u)
             for u in usage
@@ -624,6 +657,9 @@ def create_app(
                 "indoor": indoor,
                 "pause": pause,
                 "feedback": feedback,
+                "space": space_rows(ssd_usage(config.paths.data_dir), image),
+                "cleanup": cleanup_view(cleanup_raw),
+                "keep_days": config.storage.keep_days,
             },
         )
 
@@ -650,6 +686,27 @@ def create_app(
             by_model=[(label, n, ok) for label, (n, ok) in sorted(by_model.items())],
             recent_wrong=wrong[:10],
         )
+
+    def space_rows(ssd: Usage | None, image: Usage | None) -> list[tuple[str, Usage, str, bool]]:
+        storage = config.storage
+        rows = []
+        if ssd is not None:
+            rows.append(("Disco SSD (archivio)", ssd, "", ssd.percent >= storage.ssd_alert_percent))
+        if image is not None:
+            when = f"letto alle {image.at.astimezone(tz):%H:%M}" if image.at else ""
+            alert = image.percent >= storage.image_alert_percent
+            rows.append(("Chiavetta del Sync Module", image, when, alert))
+        return rows
+
+    def cleanup_view(raw: str | None) -> dict[str, object] | None:
+        if not raw:
+            return None
+        try:
+            data: dict[str, object] = json.loads(raw)
+            data["local"] = datetime.fromisoformat(str(data["at"])).astimezone(tz)
+        except (ValueError, KeyError):
+            return None
+        return data
 
     def known_cameras(db: Database) -> list[str]:
         return sorted(set(config.cameras) | set(db.cameras()))

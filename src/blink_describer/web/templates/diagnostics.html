@@ -133,6 +133,28 @@
     {% endfor %}
   </section>
 
+  <section class="panel" id="spazio">
+    <h2>Spazio</h2>
+    {% for label, u, when, alert in space %}
+    <div class="space-row">
+      <div><strong>{{ label }}</strong> <span class="muted small">{{ when }}</span></div>
+      <div class="bar{% if alert %} warn{% endif %}"><span style="width: {{ '%.0f'|format(u.percent) }}%"></span></div>
+      <div class="muted small">{{ "%.0f"|format(u.percent) }}% usato · {{ "%.1f"|format(u.free / 1e9) }} GB liberi su {{ "%.0f"|format(u.total / 1e9) }} GB</div>
+    </div>
+    {% else %}
+    <p class="muted">Dati non ancora disponibili.</p>
+    {% endfor %}
+    <p class="muted small">
+      Pulizia della chiavetta: ogni domenica alle 03:30 si cancellano le clip più vecchie di {{ keep_days }} giorni già copiate nell'archivio (l'archivio non si tocca).
+      {% if cleanup %}<br>Ultima: {{ cleanup.local.strftime("%d/%m %H:%M") }} ·
+        {% if cleanup.status == "done" %}{{ cleanup.deleted }} clip cancellate ({{ "%.0f"|format(cleanup.freed_bytes / 1e6) }} MB), chiavetta staccata {{ cleanup.gadget_down_s }} s{% if cleanup.fsck_ok == false %}, ⚠️ controllo con errori{% endif %}
+        {% elif cleanup.status == "nothing" %}niente da cancellare
+        {% elif cleanup.status == "skipped" %}rimandata (clip in arrivo)
+        {% else %}⚠️ non riuscita: {{ cleanup.message }}{% endif %}
+      {% else %}<br>Non ancora eseguita.{% endif %}
+    </p>
+  </section>
+
   <section class="panel">
     <h2>Stato</h2>
     <dl class="details flush">

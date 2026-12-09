@@ -11,6 +11,7 @@ Nothing is ever written to the image.
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import os
 from collections.abc import Callable
@@ -21,7 +22,13 @@ from pathlib import Path
 
 from blink_describer.clips import parse_clip_path
 from blink_describer.config import AppConfig
-from blink_describer.ingest.image import ImageClip, ImageError, list_clips, mounted_read_only
+from blink_describer.ingest.image import (
+    ImageClip,
+    ImageError,
+    image_lock,
+    list_clips,
+    mounted_read_only,
+)
 from blink_describer.media import MediaError, probe
 from blink_describer.storage import Database, utc_now
 
@@ -76,15 +83,25 @@ class IngestService:
         db: Database,
         mount: MountFactory | None = None,
         now: Callable[[], datetime] = utc_now,
+        lock: Callable[[], AbstractContextManager[bool]] | None = None,
     ) -> None:
         self._config = config
         self._db = db
         self._mount: MountFactory = mount or (lambda: mounted_read_only(config.paths.image))
+        self._lock = lock or (lambda: image_lock(config.paths.image))
         self._now = now
 
     def scan_once(self) -> ScanResult:
+        with self._lock() as held:
+            if not held:  # the weekly cleanup has the image: skip this scan
+                logger.info("image busy (cleanup running): scan skipped")
+                return ScanResult(seen=0, archived=0, queued=0)
+            return self._scan()
+
+    def _scan(self) -> ScanResult:
         archived = queued = 0
         with self._mount() as root:
+            self._record_usage(root)
             clips = list_clips(root)
             now = self._now()
             for clip in clips:
@@ -99,6 +116,20 @@ class IngestService:
                 archived += 1
                 queued += int(result)
         return ScanResult(seen=len(clips), archived=archived, queued=queued)
+
+    def _record_usage(self, root: Path) -> None:
+        """Remember how full the Sync Module's drive is (alerts, Diagnostica)."""
+        try:
+            stat = os.statvfs(root)
+        except OSError:
+            return
+        total = stat.f_blocks * stat.f_frsize
+        free = stat.f_bavail * stat.f_frsize
+        if total > 0:
+            self._db.set_setting(
+                "image_usage",
+                json.dumps({"used": total - free, "total": total, "at": self._now().isoformat()}),
+            )
 
     def _archive(self, root: Path, clip: ImageClip, now: datetime) -> bool | None:
         """Archive one ready clip. Returns whether it was queued, None if not ready."""

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -131,6 +132,14 @@ CREATE TABLE IF NOT EXISTS settings (
     value TEXT NOT NULL
 );
 """
+
+
+def fold(text: str | None) -> str:
+    """Lower case without accents, for search ("Perché" -> "perche")."""
+    if not text:
+        return ""
+    decomposed = unicodedata.normalize("NFKD", text)
+    return "".join(c for c in decomposed if not unicodedata.combining(c)).casefold()
 
 
 def utc_now() -> datetime:
@@ -276,6 +285,7 @@ class Database:
         path.parent.mkdir(parents=True, exist_ok=True)
         self._conn = sqlite3.connect(path, timeout=30, isolation_level=None)
         self._conn.row_factory = sqlite3.Row
+        self._conn.create_function("fold", 1, fold, deterministic=True)
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA foreign_keys=ON")
         self._conn.executescript(SCHEMA)
@@ -316,6 +326,25 @@ class Database:
             (size, mtime, rel_path),
         )
         return LedgerEntry(rel_path, size, mtime, 1, None)
+
+    def archived_ledger(self) -> dict[str, int]:
+        """rel_path -> size of every gadget file already copied to the archive."""
+        rows = self._conn.execute(
+            "SELECT rel_path, size_bytes FROM ingest_ledger WHERE clip_id IS NOT NULL"
+        )
+        return {str(r["rel_path"]): int(r["size_bytes"]) for r in rows}
+
+    def last_seen_on_image(self) -> datetime | None:
+        """When the most recent new file appeared on the gadget image."""
+        row = self._conn.execute("SELECT MAX(first_seen_at) AS t FROM ingest_ledger").fetchone()
+        return from_iso(row["t"]) if row["t"] else None
+
+    def unarchived_count(self) -> int:
+        """Files seen on the image but not archived yet (e.g. still being written)."""
+        row = self._conn.execute(
+            "SELECT COUNT(*) AS n FROM ingest_ledger WHERE clip_id IS NULL"
+        ).fetchone()
+        return int(row["n"])
 
     # --- clips -------------------------------------------------------------------
 
@@ -828,6 +857,24 @@ class Database:
         """Clips recorded in [start, end), newest first."""
         sql = self._VIEW_SQL + " WHERE c.recorded_at_utc >= ? AND c.recorded_at_utc < ?"
         params: list[Any] = [to_iso(start_utc), to_iso(end_utc)]
+        if camera:
+            sql += " AND c.camera = ?"
+            params.append(camera)
+        sql += " ORDER BY c.recorded_at_utc DESC, c.id DESC LIMIT ?"
+        params.append(limit)
+        return [self._view(row) for row in self._conn.execute(sql, params)]
+
+    def search_clips(
+        self, terms: Sequence[str], camera: str | None = None, limit: int = 100
+    ) -> list[ClipView]:
+        """Clips whose latest description (or camera name) contains every term, ignoring
+        case and accents; newest first."""
+        sql = self._VIEW_SQL + " WHERE d.summary IS NOT NULL"
+        params: list[Any] = []
+        for term in terms:
+            escaped = fold(term).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            sql += " AND fold(d.summary || ' ' || COALESCE(c.camera, '')) LIKE ? ESCAPE '\\'"
+            params.append(f"%{escaped}%")
         if camera:
             sql += " AND c.camera = ?"
             params.append(camera)

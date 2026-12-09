@@ -1,0 +1,10 @@
+[Unit]
+Description=Run the Blink cleanup every Sunday at 03:30 (Pi local time)
+
+[Timer]
+OnCalendar=Sun *-*-* 03:30:00
+# A missed run (Pi off) is not made up at boot: it waits for the next Sunday night.
+Persistent=false
+
+[Install]
+WantedBy=timers.target

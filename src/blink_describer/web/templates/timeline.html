@@ -28,23 +28,7 @@
 
 <main class="list">
   {% for clip, local, clip_badges in clips %}
-  <a class="card{% if clip.notified %} notified{% endif %}" href="/clip/{{ clip.id }}">
-    {% if clip.has_thumb %}
-    <img class="thumb" src="/media/thumb/{{ clip.id }}" alt="" loading="lazy" width="160" height="90">
-    {% else %}
-    <div class="thumb placeholder">▶</div>
-    {% endif %}
-    <div class="card-body">
-      <div class="meta"><strong>{{ local.strftime("%H:%M") }}</strong> · {{ clip.camera or "Camera" }}{% if clip.notified %} · 🔔{% endif %}</div>
-      <p class="summary">
-        {% if clip.summary %}{{ clip.summary }}
-        {% elif clip.chain_path == "paused" %}<span class="muted">Non analizzato (analisi in pausa)</span>
-        {% elif clip.throttled %}<span class="muted">Non analizzato (tante clip ravvicinate)</span>
-        {% else %}<span class="muted">In elaborazione…</span>{% endif %}
-      </p>
-      {% if clip_badges %}<div class="badges">{% for b in clip_badges %}<span class="badge">{{ b.icon }} {{ b.label }}</span>{% endfor %}</div>{% endif %}
-    </div>
-  </a>
+  {% include "_card.html" %}
   {% else %}
   <p class="empty">Nessun video{% if kind or camera %} con questi filtri{% endif %}.</p>
   {% endfor %}

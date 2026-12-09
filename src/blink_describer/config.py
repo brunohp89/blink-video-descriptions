@@ -196,6 +196,23 @@ class IngestConfig(_StrictModel):
     notify_max_age_min: float = Field(default=30.0, gt=0)
 
 
+class StorageConfig(_StrictModel):
+    """Weekly cleanup of the gadget image and disk space alerts.
+
+    The cleanup (``blink-cleanup.timer``, Sunday night) deletes from the Sync Module's
+    drive the clips older than ``keep_days`` that are already archived on the SSD; the
+    archive itself is never touched. Push alerts when the SSD or the gadget image is
+    fuller than the thresholds.
+    """
+
+    keep_days: int = Field(default=30, ge=1)
+    # Wait for this long without new clips before taking the drive away from the SM2.
+    quiet_min: float = Field(default=3.0, ge=0)
+    max_wait_min: float = Field(default=20.0, ge=0)
+    ssd_alert_percent: float = Field(default=85.0, gt=0, le=100)
+    image_alert_percent: float = Field(default=90.0, gt=0, le=100)
+
+
 class NtfyConfig(_StrictModel):
     """Self-hosted ntfy server on the Pi, reached by the phone over Tailscale."""
 
@@ -290,6 +307,7 @@ class AppConfig(_StrictModel):
     paths: PathsConfig = Field(default_factory=PathsConfig)
     ingest: IngestConfig = Field(default_factory=IngestConfig)
     worker: WorkerConfig = Field(default_factory=WorkerConfig)
+    storage: StorageConfig = Field(default_factory=StorageConfig)
     ntfy: NtfyConfig | None = None
     web: WebConfig | None = None
     presence: PresenceConfig | None = None

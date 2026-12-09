@@ -1,0 +1,14 @@
+[Unit]
+Description=Blink weekly cleanup: delete archived clips older than 30 days from the Sync Module's drive
+RequiresMountsFor=/mnt/ssd
+After=blink-gadget.service blink-describer.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/blink-describer
+ExecStart=/opt/blink-describer/.venv/bin/python -m blink_describer.cleanup --config /opt/blink-describer/config.yaml --env-file /opt/blink-describer/.env
+# Safety net: whatever happened (even a crash), give the drive back to the Sync Module
+# and turn the watchdog on again.
+ExecStopPost=/bin/systemctl start blink-gadget.service blink-watchdog.timer
+# Waiting for a quiet moment can take up to storage.max_wait_min (20 min by default).
+TimeoutStartSec=45min

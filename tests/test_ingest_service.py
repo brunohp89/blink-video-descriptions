@@ -20,7 +20,11 @@ RECORDED = datetime(2026, 11, 24, 21, 14, 5, tzinfo=UTC)  # matches the syntheti
 def _service(tmp_path: Path, volume: Path, now: datetime) -> tuple[IngestService, Database]:
     config = load_config(ROOT / "config.example.yaml")
     config = config.model_copy(
-        update={"paths": config.paths.model_copy(update={"data_dir": tmp_path / "data"})}
+        update={
+            "paths": config.paths.model_copy(
+                update={"data_dir": tmp_path / "data", "image": tmp_path / "usb.img"}
+            )
+        }
     )
     db = Database(config.paths.db_path)
 
@@ -75,3 +79,17 @@ def test_unreadable_clip_waits(tmp_path: Path) -> None:
     service, _ = _service(tmp_path, root, RECORDED)
     service.scan_once()
     assert service.scan_once().archived == 0
+
+
+def test_scan_skipped_while_cleanup_holds_the_lock(tmp_path: Path, volume: Path) -> None:
+    import json
+
+    from blink_describer.ingest.image import image_lock
+
+    service, db = _service(tmp_path, volume, RECORDED + timedelta(seconds=30))
+    with image_lock(tmp_path / "usb.img") as held:
+        assert held
+        assert service.scan_once().seen == 0
+    assert service.scan_once().seen == 1
+    usage = json.loads(db.get_setting("image_usage") or "{}")
+    assert usage["total"] > 0 and 0 <= usage["used"] <= usage["total"]

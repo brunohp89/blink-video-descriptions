@@ -9,6 +9,7 @@
 | `blink-describer.service` | ingest (copies new clips to the archive) + worker (describes, decides, pushes) | clips stay on the drive, described when it restarts (if < 24 h old); no notifications meanwhile |
 | `blink-web.service` | the web app on `127.0.0.1:8080` | the app shows a Cloudflare error; everything else keeps working |
 | `cloudflared.service` | Cloudflare Tunnel: publishes the app at `https://blink.casabk.stream` | the app is unreachable from outside; everything else keeps working |
+| `blink-cleanup.timer` | Sunday 03:30: deletes from the Sync Module's drive the clips older than `storage.keep_days` (30) that are already in the SSD archive; the gadget is unbound for a few seconds; push only on failure | the drive fills up (alert at 90%) and then the SM2 stops saving clips |
 | `blink-watchdog.timer` | every 15 s restarts gadget, describer and web app if stopped; pushes "Sistema fermo" (with instructions) after ~30 s and "Sistema ripristinato" | no self-healing |
 
 Presence (optional, `presence:` in `config.yaml`): a thread of `blink-describer` scans
@@ -30,6 +31,26 @@ blinkctl status
 Every line should say `active`. Logs: `blinkctl logs` (Ctrl+C to quit), or one unit:
 `journalctl -u blink-describer -n 50 --no-pager`. The web app's **Diagnostica** tab shows
 the last clip received, the queue and failed jobs.
+
+## Space and cleanup
+
+The Diagnostica tab (**Spazio**) shows how full the SSD and the Sync Module's drive are
+and the outcome of the last cleanup. Push alerts at `storage.ssd_alert_percent` (85%)
+and `storage.image_alert_percent` (90%), once per crossing. The SSD archive is never
+deleted automatically. To see what the next cleanup would delete, without touching
+anything:
+
+```bash
+sudo /opt/blink-describer/.venv/bin/python -m blink_describer.cleanup --dry-run --config /opt/blink-describer/config.yaml
+```
+
+Run it now for real with `sudo systemctl start blink-cleanup.service` and check
+`journalctl -u blink-cleanup -n 30`.
+
+## Search
+
+The **Cerca** tab searches the descriptions of every clip (all words must match; case
+and accents are ignored), optionally for one camera, newest first (100 at most).
 
 ## Pause the AI descriptions
 
@@ -72,6 +93,6 @@ cd /opt/blink-describer && git pull && uv sync
 sudo cp deploy/systemd/*.service deploy/systemd/*.timer /etc/systemd/system/
 sudo install -m 755 deploy/blinkctl /usr/local/bin/blinkctl
 sudo systemctl daemon-reload
-sudo systemctl enable blink-gadget blink-describer blink-web blink-watchdog.timer
+sudo systemctl enable blink-gadget blink-describer blink-web blink-watchdog.timer blink-cleanup.timer
 sudo blinkctl restart
 ```
