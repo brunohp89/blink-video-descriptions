@@ -4,7 +4,7 @@ Goal: prove that the Sync Module 2 (SM2) accepts the Pi 4 as its Local Storage U
 
 Steps marked **(destructive)** erase data: read them twice.
 
-## Findings so far (2026-12-07)
+## Findings so far (2026-12-07 to 2026-12-09)
 
 - **The SM2 accepts the Pi 4 gadget.** With an empty, unpartitioned sparse image the Blink app asked to format the drive and, after the fixes below, formatted it: Local Storage shows "USB drive connected" for 4 cameras.
 - **Cable:** the first USB-C to USB-A cable was charge-only; nothing enumerated. `cat /sys/class/udc/*/state` is the quickest check: `configured` means the SM2 sees the Pi.
@@ -17,6 +17,7 @@ Steps marked **(destructive)** erase data: read them twice.
 - **Robustness, SM2 power cycle: passed** (2026-12-08). After 10 s without power the SM2 came back with the drive connected, no format prompt, new clips arriving.
 - **Robustness, cleanup cycle: passed** (2026-12-08). `gadget down`, read-write loop mount, one clip deleted, `fsck.exfat -n`, `gadget up`: no format prompt, the deleted clip disappeared from the app, new clips arrived. Stop the monitor before writing to the image. `fsck.exfat -n` reported `clean. directories 7, files 8` after the delete.
 - **Sequence numbers are not unique per camera.** Deck clips went `_003` ... `_007`, then restarted at `_001` after the SM2 power cycle; `_001`/`_002` of the first run never appeared (likely recorded during gadget-down tests). Hypothesis to confirm: the SM2 keeps the counter in RAM and increments it even when the clip cannot be written, so gaps may reveal lost clips until the next SM2 restart. The ingest ledger must key clips by full relative path plus size and mtime (as planned), never by camera and sequence alone.
+- **24 h soak (2026-12-08/09): one SSD dropout.** Power stayed clean for the whole run (`get_throttled=0x0` after 24 h uptime) and the monitor CSV (9 clips) gave a stable delay of median 17 s, p95 18 s, max 21 s. But at 15:15 on 2026-12-08, about 6 h into the run and with UAS already disabled, the T7 dropped (`Buffer I/O error on dev sda1`, `JBD2: I/O error`, USB re-enumeration 11 s later); systemd stopped the gadget, the pipeline and the web app with the mount, and nothing restarted them until a manual start at 15:22 (clips of those 7 minutes lost). The T7 was on a USB 2 port (480M). No further error in the following 18 h. Mitigations: `blink-watchdog.timer` (restarts everything within ~15 s once the disk is back, pushes "Sistema fermo"/"Sistema ripristinato") and moving the T7 to a USB 3 port with the Samsung cable. A final 24 h run after the move closes the item (`sudo .venv/bin/python -m blink_describer.report`: no kernel disk errors, no watchdog interventions).
 - Raspberry Pi OS must be 64-bit (`dpkg --print-architecture` = `arm64`); on 32-bit, uv picked an armv7 Python without wheels for compiled dependencies.
 
 ## 0. What you need

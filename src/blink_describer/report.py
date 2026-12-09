@@ -121,8 +121,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     print("\n".join(line for line in tree if "Mass Storage" in line or "Bus" in line) or tree[0])
     _section("PHASE 0B MONITOR CSV")
     print(csv_summary(args.csv))
-    _section("KERNEL: DISK AND USB (last 15)")
-    print("\n".join(_grep(_run("dmesg", "-T"), KERNEL_PATTERNS, 15)) or "(nothing)")
+    _section("KERNEL: DISK AND USB (journal, 2 days)")
+    # The journal keeps the kernel log for days; dmesg's ring buffer is overwritten by
+    # the loop mounts of every ingest scan within hours.
+    kernel = _run("journalctl", "-k", "--since", "-2 days", "--no-pager")
+    hits = _grep(kernel, KERNEL_PATTERNS, 10_000)
+    print(f"{len(hits)} matching lines in 2 days" + (", last 15:" if hits else ""))
+    print("\n".join(hits[-15:]))
     _section("WATCHDOG INTERVENTIONS (2 days)")
     journal = _run("journalctl", "-u", "blink-watchdog", "--since", "-2 days", "--no-pager")
     print("\n".join(_grep(journal, WATCHDOG_PATTERNS, 10)) or "(none)")
