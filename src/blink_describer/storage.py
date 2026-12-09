@@ -333,6 +333,17 @@ class Database:
             (clip_id, kind, stamp, stamp, stamp),
         )
 
+    def requeue(self, clip_id: int, kind: str, run_at: datetime) -> None:
+        """Queue a job again even if it already ran (fresh attempts)."""
+        stamp = to_iso(run_at)
+        self._conn.execute(
+            "INSERT INTO jobs (clip_id, kind, status, next_run_at, created_at, updated_at)"
+            " VALUES (?, ?, 'pending', ?, ?, ?) ON CONFLICT (clip_id, kind) DO UPDATE SET"
+            " status = 'pending', attempts = 0, last_error = NULL,"
+            " next_run_at = excluded.next_run_at, updated_at = excluded.updated_at",
+            (clip_id, kind, stamp, stamp, stamp),
+        )
+
     def claim_job(self, now: datetime) -> Job | None:
         """Atomically take the oldest due job (by clip recording time)."""
         row = self._conn.execute(
@@ -577,6 +588,31 @@ class Database:
     def get_setting(self, key: str) -> str | None:
         row = self._conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
         return None if row is None else str(row["value"])
+
+    def delete_setting(self, key: str) -> None:
+        self._conn.execute("DELETE FROM settings WHERE key = ?", (key,))
+
+    # AI description pause: everything, or one camera.
+    _PAUSE_ALL = "pause:all"
+    _PAUSE_CAMERA = "pause:camera:"
+
+    def set_paused(self, camera: str | None, paused: bool) -> None:
+        key = self._PAUSE_ALL if camera is None else self._PAUSE_CAMERA + camera
+        if paused:
+            self.set_setting(key, "1")
+        else:
+            self.delete_setting(key)
+
+    def pause_state(self) -> tuple[bool, set[str]]:
+        """(everything paused, cameras paused one by one)."""
+        rows = self._conn.execute("SELECT key FROM settings WHERE key LIKE 'pause:%'")
+        keys = [str(r["key"]) for r in rows]
+        cameras = {k[len(self._PAUSE_CAMERA) :] for k in keys if k.startswith(self._PAUSE_CAMERA)}
+        return self._PAUSE_ALL in keys, cameras
+
+    def is_paused(self, camera: str | None) -> bool:
+        everything, cameras = self.pause_state()
+        return everything or (camera is not None and camera in cameras)
 
     def set_setting(self, key: str, value: str) -> None:
         self._conn.execute(

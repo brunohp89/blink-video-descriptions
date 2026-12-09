@@ -388,3 +388,57 @@ def test_indoor_card_on_both_tabs(client: TestClient) -> None:
     for path in ("/", "/diagnostica"):
         page = client.get(path).text
         assert "Persona in casa adesso" in page
+
+
+def test_download_pause_and_describe_now(client: TestClient, tmp_path: Path) -> None:
+    _login(client)
+    download = client.get("/media/clip/1?download=1")
+    assert download.status_code == 200
+    assert 'filename="Deck_2026-12-07_20-30-00.mp4"' in download.headers["content-disposition"]
+    assert "content-disposition" not in client.get("/media/clip/1").headers  # inline playback
+
+    headers = {"X-Requested-With": "fetch"}
+    assert client.post("/api/pause", json={"camera": "Deck", "paused": True}).status_code == 403
+    assert (
+        client.post(
+            "/api/pause", json={"camera": "Nope", "paused": True}, headers=headers
+        ).status_code
+        == 404
+    )
+    assert (
+        client.post(
+            "/api/pause", json={"camera": "Deck", "paused": True}, headers=headers
+        ).status_code
+        == 200
+    )
+    page = client.get("/").text
+    assert "Analisi AI in pausa: Deck" in page
+    diag = client.get("/diagnostica").text
+    assert 'data-pause-camera="Deck" data-paused="true"' in diag
+    client.post("/api/pause", json={"camera": None, "paused": True}, headers=headers)
+    assert "Analisi AI in pausa: tutte le camere" in client.get("/").text
+
+    db = Database(tmp_path / "data" / "db.sqlite")
+    db.add_description(  # clip 3: stored while paused
+        clip_id=3,
+        backend=None,
+        provider=None,
+        model=None,
+        summary=None,
+        description=None,
+        raw_text=None,
+        chain_path="paused",
+        throttled=False,
+        latency_ms=None,
+        cost_usd=0.0,
+        notify=False,
+        notify_reasons=(),
+        now=NOW,
+    )
+    clip = client.get("/clip/3").text
+    assert "l'analisi AI era in pausa" in clip and "Analizza ora" in clip
+    assert "Scarica video" in clip
+    assert client.post("/api/clip/3/describe", headers=headers).status_code == 200
+    assert db.job_status(3, "describe_now") == "pending"
+    assert "Analisi richiesta" in client.get("/clip/3").text
+    assert client.post("/api/clip/999/describe", headers=headers).status_code == 404

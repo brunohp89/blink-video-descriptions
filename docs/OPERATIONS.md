@@ -31,6 +31,13 @@ Every line should say `active`. Logs: `blinkctl logs` (Ctrl+C to quit), or one u
 `journalctl -u blink-describer -n 50 --no-pager`. The web app's **Diagnostica** tab shows
 the last clip received, the queue and failed jobs.
 
+## Pause the AI descriptions
+
+Diagnostica tab > **Analisi AI**: pause every camera or single cameras. Clips keep being
+recorded and archived but are stored as "not analysed" (no cost, no notifications); a
+banner on both tabs says what is paused. A clip's page has **Analizza ora** to describe
+it anyway (ignores pause and throttle) and **Scarica video** to download the MP4.
+
 ## Stop and start
 
 ```bash

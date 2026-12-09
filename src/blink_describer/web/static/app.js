@@ -109,6 +109,42 @@ function setupBalanceForm() {
 
 setupBalanceForm();
 
+function setupPauseToggles() {
+  for (const button of document.querySelectorAll("[data-pause-camera]")) {
+    button.addEventListener("click", async () => {
+      const camera = button.dataset.pauseCamera || null;
+      const paused = button.dataset.paused !== "true";
+      const what = camera || "tutte le camere";
+      if (paused && !window.confirm(`Mettere in pausa l'analisi AI per ${what}? Niente descrizioni né notifiche finché non riprendi.`)) return;
+      try {
+        await api("POST", "/api/pause", { camera, paused });
+        window.location.reload();
+      } catch (error) {
+        toast("Errore: " + error.message);
+      }
+    });
+  }
+}
+
+function setupDescribeButton() {
+  const button = document.querySelector("[data-describe-clip]");
+  if (!button) return;
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    try {
+      await api("POST", `/api/clip/${button.dataset.describeClip}/describe`);
+      toast("Analisi richiesta: ricarica tra poco");
+      button.textContent = "⏳ Analisi richiesta…";
+    } catch (error) {
+      button.disabled = false;
+      toast("Errore: " + error.message);
+    }
+  });
+}
+
+setupPauseToggles();
+setupDescribeButton();
+
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/sw.js", { scope: "/" }).then(setupPush).catch(() => {});
 }

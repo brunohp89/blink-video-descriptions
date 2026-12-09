@@ -1,0 +1,6 @@
+{% if pause.any %}
+<a class="pause-banner" href="/diagnostica#analisi">
+  ⏸ Analisi AI in pausa: {% if pause.everything %}tutte le camere{% else %}{{ pause.paused_names|join(", ") }}{% endif %}.
+  <span class="small">Nessuna descrizione né notifica per quelle clip. Gestisci ›</span>
+</a>
+{% endif %}

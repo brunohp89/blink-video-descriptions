@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block body %}
 {% include "_topbar.html" %}
+{% include "_pause.html" %}
 {% include "_indoor.html" %}
 
 <nav class="day-nav" aria-label="Giorno">
@@ -37,6 +38,7 @@
       <div class="meta"><strong>{{ local.strftime("%H:%M") }}</strong> · {{ clip.camera or "Camera" }}{% if clip.notified %} · 🔔{% endif %}</div>
       <p class="summary">
         {% if clip.summary %}{{ clip.summary }}
+        {% elif clip.chain_path == "paused" %}<span class="muted">Non analizzato (analisi in pausa)</span>
         {% elif clip.throttled %}<span class="muted">Non analizzato (tante clip ravvicinate)</span>
         {% else %}<span class="muted">In elaborazione…</span>{% endif %}
       </p>

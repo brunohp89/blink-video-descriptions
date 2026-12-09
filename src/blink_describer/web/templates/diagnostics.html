@@ -2,6 +2,7 @@
 {% block page_title %}Diagnostica · {{ title }}{% endblock %}
 {% block body %}
 {% include "_topbar.html" %}
+{% include "_pause.html" %}
 {% include "_indoor.html" %}
 
 <main class="diag">
@@ -90,6 +91,21 @@
     </p>
   </section>
   {% endif %}
+
+  <section class="panel" id="analisi">
+    <h2>Analisi AI</h2>
+    <p class="muted small">In pausa i video vengono comunque registrati e archiviati, ma non descritti: niente costi e niente notifiche. Le clip in pausa si possono analizzare una per una dalla loro pagina.</p>
+    <div class="toggle-row">
+      <span><strong>Tutte le camere</strong></span>
+      <button class="toggle{% if pause.everything %} paused{% endif %}" type="button" data-pause-camera="" data-paused="{{ 'true' if pause.everything else 'false' }}">{% if pause.everything %}⏸ In pausa · riprendi{% else %}▶ Attiva · metti in pausa{% endif %}</button>
+    </div>
+    {% for name, paused in pause.cameras %}
+    <div class="toggle-row">
+      <span>{{ name }}</span>
+      <button class="toggle{% if paused %} paused{% endif %}" type="button" data-pause-camera="{{ name }}" data-paused="{{ 'true' if paused else 'false' }}"{% if pause.everything %} disabled{% endif %}>{% if paused %}⏸ In pausa · riprendi{% else %}▶ Attiva · metti in pausa{% endif %}</button>
+    </div>
+    {% endfor %}
+  </section>
 
   <section class="panel">
     <h2>Stato</h2>

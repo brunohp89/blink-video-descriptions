@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
+import re
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -75,6 +76,11 @@ class SubscriptionIn(BaseModel):
     keys: dict[str, str]
 
 
+class PauseIn(BaseModel):
+    camera: str | None = None  # None: every camera
+    paused: bool
+
+
 class BalanceIn(BaseModel):
     amount_usd: float = Field(ge=0, le=100_000)
 
@@ -98,6 +104,25 @@ class PresenceSummary:
     would_stop_cost: float
     stopped: int  # active mode: clips the chain stopped because someone was home
     nobody_home_indoor: int  # people inside while nobody was home
+
+
+@dataclass(frozen=True)
+class PauseState:
+    everything: bool
+    cameras: list[tuple[str, bool]]  # every known camera and whether it is paused
+
+    @property
+    def paused_names(self) -> list[str]:
+        return [name for name, paused in self.cameras if paused]
+
+    @property
+    def any(self) -> bool:
+        return self.everything or bool(self.paused_names)
+
+
+def download_name(camera: str | None, local: datetime) -> str:
+    safe = re.sub(r"[^A-Za-z0-9_-]+", "-", camera or "camera").strip("-") or "camera"
+    return f"{safe}_{local:%Y-%m-%d_%H-%M-%S}.mp4"
 
 
 @dataclass(frozen=True)
@@ -426,6 +451,7 @@ def create_app(
             views = db.clip_views(start, end, camera or None, limit=web.page_size * 10)
             cameras = db.cameras()
             indoor = current_indoor(db)
+            pause = pause_state(db)
         views = [v for v in views if matches_kind(v, kind)]
 
         def link(**changes: str | None) -> str:
@@ -452,6 +478,7 @@ def create_app(
                 "push_ready": vapid_public is not None,
                 "tab": "video",
                 "indoor": indoor,
+                "pause": pause,
             },
         )
 
@@ -461,6 +488,7 @@ def create_app(
             return login_redirect(request)
         with database() as db:
             view = db.clip_view(clip_id)
+            pending = db.job_status(clip_id, "describe_now") in ("pending", "running")
         if view is None:
             raise HTTPException(status_code=404)
         local = view.recorded_at_utc.astimezone(tz)
@@ -469,6 +497,8 @@ def create_app(
             "clip.html",
             {
                 "clip": view,
+                "describe_pending": pending,
+                "can_describe": view.summary is None and view.chain_path is not None,
                 "local": local,
                 "day_label": day_label(local.date(), local_today()),
                 "badges": badges(view),
@@ -495,8 +525,9 @@ def create_app(
             month_cost = db.monthly_cost(now())
             presence = presence_summary(db, start)
             indoor = current_indoor(db)
+            pause = pause_state(db)
         rows = [
-            (model_label(u.provider, u.model) or "Non analizzate (tante clip ravvicinate)", u)
+            (model_label(u.provider, u.model) or "Non analizzate (pausa o clip ravvicinate)", u)
             for u in usage
         ]
         return templates.TemplateResponse(
@@ -520,8 +551,16 @@ def create_app(
                 "month_cost": month_cost,
                 "presence": presence,
                 "indoor": indoor,
+                "pause": pause,
             },
         )
+
+    def known_cameras(db: Database) -> list[str]:
+        return sorted(set(config.cameras) | set(db.cameras()))
+
+    def pause_state(db: Database) -> PauseState:
+        everything, paused = db.pause_state()
+        return PauseState(everything, [(c, c in paused) for c in known_cameras(db)])
 
     def current_indoor(db: Database) -> IndoorNow:
         current = now()
@@ -586,15 +625,20 @@ def create_app(
         return resolved
 
     @app.get("/media/clip/{clip_id}")
-    def media_clip(request: Request, clip_id: int) -> FileResponse:
+    def media_clip(request: Request, clip_id: int, download: bool = False) -> FileResponse:
         require_login(request)
         with database() as db:
             paths = db.media_paths(clip_id)
+            view = db.clip_view(clip_id) if download else None
         if paths is None:
             raise HTTPException(status_code=404)
+        name = None
+        if view is not None:  # ?download=1: saved as e.g. Deck_2026-12-08_15-12-42.mp4
+            name = download_name(view.camera, view.recorded_at_utc.astimezone(tz))
         return FileResponse(
             safe_path(paths[0]),
             media_type="video/mp4",
+            filename=name,
             headers={"Cache-Control": "private, max-age=86400"},
         )
 
@@ -637,6 +681,27 @@ def create_app(
         require_api(request)
         with database() as db:
             db.remove_push_subscription(body.endpoint)
+        return {"ok": True}
+
+    @app.post("/api/pause")
+    def set_pause(request: Request, body: PauseIn) -> dict[str, bool]:
+        require_api(request)
+        with database() as db:
+            if body.camera is not None and body.camera not in known_cameras(db):
+                raise HTTPException(status_code=404, detail="unknown camera")
+            db.set_paused(body.camera, body.paused)
+        logger.info(
+            "AI %s for %s", "paused" if body.paused else "resumed", body.camera or "all cameras"
+        )
+        return {"ok": True}
+
+    @app.post("/api/clip/{clip_id}/describe")
+    def describe_now(request: Request, clip_id: int) -> dict[str, bool]:
+        require_api(request)
+        with database() as db:
+            if db.clip_view(clip_id) is None:
+                raise HTTPException(status_code=404)
+            db.requeue(clip_id, "describe_now", now())
         return {"ok": True}
 
     @app.post("/api/balance")

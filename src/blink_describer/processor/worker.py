@@ -77,6 +77,8 @@ class Worker:
         try:
             if job.kind == "describe":
                 self._describe(job)
+            elif job.kind == "describe_now":  # asked from the app: ignores pause and throttle
+                self._describe(job, forced=True)
             elif job.kind == "notify":
                 self._notify(job)
             else:
@@ -139,7 +141,7 @@ class Worker:
             media.keyframe_jpeg_quality,
         )
 
-    def _describe(self, job: Job) -> None:
+    def _describe(self, job: Job, forced: bool = False) -> None:
         clip = self._db.get_clip(job.clip_id)
         if clip.thumb_path is None:
             thumb = make_thumbnail(
@@ -150,14 +152,21 @@ class Worker:
             )
             self._db.set_thumb(clip.id, thumb)
 
-        decision = self._decisions.get(clip.id)
-        if decision is None:
-            decision = self._throttle.check(clip.camera, clip.recorded_at_utc)
-            self._decisions[clip.id] = decision
-        throttled = not decision.analyze
-        if throttled:
-            logger.info("clip %d %s", clip.id, decision.reason)
         now = self._now()
+        if not forced and self._db.is_paused(clip.camera):
+            logger.info("clip %d not described: AI paused for %s", clip.id, clip.camera or "all")
+            self._store_without_description(clip.id, "paused", now, throttled=False)
+            return
+
+        throttled = False
+        if not forced:  # a clip asked for from the app does not count towards the throttle
+            decision = self._decisions.get(clip.id)
+            if decision is None:
+                decision = self._throttle.check(clip.camera, clip.recorded_at_utc)
+                self._decisions[clip.id] = decision
+            throttled = not decision.analyze
+            if throttled:
+                logger.info("clip %d %s", clip.id, decision.reason)
 
         if throttled and self._config.throttle.applies_to == "all":
             self._store_without_description(clip.id, "throttled", now)
@@ -244,7 +253,9 @@ class Worker:
         except Exception:
             logger.exception("balance check failed")
 
-    def _store_without_description(self, clip_id: int, path: str, now: datetime) -> None:
+    def _store_without_description(
+        self, clip_id: int, path: str, now: datetime, throttled: bool = True
+    ) -> None:
         self._db.add_description(
             clip_id=clip_id,
             backend=None,
@@ -254,7 +265,7 @@ class Worker:
             description=None,
             raw_text=None,
             chain_path=path,
-            throttled=True,
+            throttled=throttled,
             latency_ms=None,
             cost_usd=0.0,
             notify=False,

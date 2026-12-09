@@ -232,3 +232,43 @@ def test_presence_active_stops_early_at_home_and_notifies_when_away(
     assert record is not None and record.notify
     assert record.notify_reasons == ("people_inside_nobody_home",)
     assert not hydro.calls
+
+
+def test_pause_skips_description_and_describe_now_overrides(
+    tmp_path: Path, synthetic_clip: Path
+) -> None:
+    db = Database(tmp_path / "db.sqlite")
+    notifier = FakeNotifier()
+    lite = FakeDescriber("lite", VALID_JSON, cost=0.0004)
+    worker = _worker(_config(), db, [lite], notifier, RECORDED + timedelta(seconds=25))
+
+    db.set_paused("Garage", True)
+    first = _add_clip(db, tmp_path, synthetic_clip, RECORDED, n=1)
+    assert worker.run_once()
+    view = db.clip_view(first)
+    assert view is not None and view.summary is None and view.chain_path == "paused"
+    assert not view.throttled and not lite.calls
+
+    db.set_paused("Garage", False)
+    db.set_paused(None, True)  # everything paused
+    second = _add_clip(db, tmp_path, synthetic_clip, RECORDED + timedelta(seconds=5), n=2)
+    assert worker.run_once()
+    assert db.latest_description(second) is not None and not lite.calls
+
+    db.requeue(first, "describe_now", RECORDED)  # 'Analizza ora' in the app
+    assert worker.run_once()
+    record = db.latest_description(first)
+    assert record is not None and record.summary is not None and len(lite.calls) == 1
+    assert db.job_status(first, "describe_now") == "done"
+
+
+def test_pause_state_storage(tmp_path: Path) -> None:
+    db = Database(tmp_path / "db.sqlite")
+    assert db.pause_state() == (False, set()) and not db.is_paused("Deck")
+    db.set_paused("Deck", True)
+    assert db.is_paused("Deck") and not db.is_paused("Garage") and not db.is_paused(None)
+    db.set_paused(None, True)
+    assert db.is_paused("Garage") and db.pause_state() == (True, {"Deck"})
+    db.set_paused(None, False)
+    db.set_paused("Deck", False)
+    assert db.pause_state() == (False, set())
