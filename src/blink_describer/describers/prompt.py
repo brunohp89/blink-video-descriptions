@@ -47,6 +47,10 @@ Mention people inside the house when visible.
 - "animals": every animal species visible in the watched area, English lowercase singular \
 nouns from: dog, cat, deer, squirrel, chipmunk, rabbit, raccoon, opossum, skunk, fox, \
 coyote, groundhog, bird, other. Look carefully for small or distant animals, also at night. \
+Judge the species from size relative to the scene (steps, chairs, fence boards), shape, tail \
+and movement: a small animal with a bushy tail moving in quick hops is a squirrel, not a dog. \
+If an animal is small, far, dark or partly hidden and the species is not clear, use "other" \
+and call it "un piccolo animale" in the summary instead of guessing. \
 Do not list pets seen only inside the house, through glass or with just the head out of a \
 doorway (mention them in the summary if useful).
 - "package": true only if a parcel or package is carried, delivered, picked up or left.
