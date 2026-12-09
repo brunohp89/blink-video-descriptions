@@ -62,6 +62,34 @@
     {% endif %}
   </section>
 
+  {% if presence %}
+  <section class="panel">
+    <h2>Presenza in casa</h2>
+    <p class="muted small">
+      {% if presence.mode == "observe" %}In prova: registra chi è a casa ma non cambia ancora le decisioni.
+      {% else %}Attiva: con qualcuno a casa le persone solo dentro non vanno a Hydrogen; con nessuno a casa notificano sempre.{% endif %}
+    </p>
+    <dl class="details flush">
+      {% for p in presence.phones %}
+      <dt>{{ p.name }}</dt>
+      <dd>
+        {% if p.home %}🏠 a casa{% else %}fuori{% endif %}{% if p.last_seen %} <span class="muted small">(visto {{ p.last_seen.strftime("%H:%M") }})</span>{% else %} <span class="muted small">(mai visto nelle ultime 24 h)</span>{% endif %}
+        {% if p.stays %}<div class="muted small">Ultime 24 h: {% for s, e in p.stays %}{{ s.strftime("%H:%M") }}–{% if e %}{{ e.strftime("%H:%M") }}{% else %}ora{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</div>{% endif %}
+      </dd>
+      {% endfor %}
+    </dl>
+    <p class="muted small">
+      Scansioni nelle ultime 24 h: {{ presence.scans_24h }}.
+      {% if presence.mode == "observe" %}
+      Nel periodo, con la presenza attiva {{ presence.would_stop }} clip (persone solo in casa, voi a casa) si sarebbero fermate prima di Hydrogen; sono costate ${{ "%.3f"|format(presence.would_stop_cost) }}.
+      {% else %}
+      Nel periodo, clip fermate prima di Hydrogen perché eravate a casa: {{ presence.stopped }}.
+      {% endif %}
+      Clip con persone in casa mentre non c'era nessuno: {{ presence.nobody_home_indoor }}.
+    </p>
+  </section>
+  {% endif %}
+
   <section class="panel">
     <h2>Stato</h2>
     <dl class="details flush">

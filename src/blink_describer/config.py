@@ -6,6 +6,7 @@ Secrets never live in this file: describers reference environment variable names
 
 from __future__ import annotations
 
+import re
 from datetime import time
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
@@ -214,6 +215,42 @@ class WorkerConfig(_StrictModel):
     thumbnail_width: int = Field(default=640, ge=160, le=1920)
 
 
+_MAC = re.compile(r"^[0-9a-f]{2}(:[0-9a-f]{2}){5}$")
+
+
+class PresenceConfig(_StrictModel):
+    """Who is home, from the phones seen on the home Wi-Fi (ARP scan by the Pi).
+
+    ``observe`` only records presence (shown in the web app's Diagnostica tab) so it
+    can be checked against reality; ``active`` also uses it: with someone home, a clip
+    that would not notify and shows people inside stops before the stronger (paid)
+    describers, and with nobody home people inside always notify.
+    """
+
+    mode: Literal["off", "observe", "active"] = "observe"
+    # Name -> MAC address on the home Wi-Fi (Android: Wi-Fi > home network > details;
+    # the randomised MAC is fixed per network).
+    phones: dict[str, str] = Field(min_length=1)
+    interface: str | None = None  # default: the interface of the default route
+    scan_interval_s: float = Field(default=60.0, ge=15)
+    # A phone counts as home for this long after it was last seen (sleeping phones do
+    # not always answer).
+    home_grace_min: float = Field(default=20.0, gt=0)
+    skip_escalation_when_home: bool = True
+    notify_indoor_when_away: bool = True
+
+    @field_validator("phones")
+    @classmethod
+    def _normalise_macs(cls, phones: dict[str, str]) -> dict[str, str]:
+        out: dict[str, str] = {}
+        for name, mac in phones.items():
+            norm = mac.strip().lower().replace("-", ":")
+            if not _MAC.match(norm):
+                raise ValueError(f"presence.phones.{name}: {mac!r} is not a MAC address")
+            out[name] = norm
+        return out
+
+
 class WebConfig(_StrictModel):
     """The installable web app (PWA) served by the Pi behind Cloudflare Tunnel + Access."""
 
@@ -251,6 +288,7 @@ class AppConfig(_StrictModel):
     worker: WorkerConfig = Field(default_factory=WorkerConfig)
     ntfy: NtfyConfig | None = None
     web: WebConfig | None = None
+    presence: PresenceConfig | None = None
     describers: dict[str, DescriberConfig] = Field(min_length=1)
     phase0a: Phase0aConfig
 

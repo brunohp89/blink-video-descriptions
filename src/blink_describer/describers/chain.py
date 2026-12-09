@@ -11,6 +11,12 @@ cheaper model reported "a person inside" (not quiet, no notification), so with
 Example: ``[lmstudio_pc, gemini_flash_lite_video, gemini_hydrogen_video]`` runs the
 local model when the PC is free, otherwise starts from Flash-Lite, and only calls
 Hydrogen for clips that the previous models would not notify.
+
+Presence (``someone_home``, from the phones on the home Wi-Fi): with
+``stop_indoor_when_home`` a clip that would not notify but shows people inside stops
+while someone is home (it is almost always one of the family), saving the stronger
+model; with ``notify_indoor_when_away`` people inside notify when nobody is home, so
+such a clip stops there too because it notifies.
 """
 
 from __future__ import annotations
@@ -79,12 +85,16 @@ class DescriberChain:
         describers: Sequence[Describer],
         escalate_when: EscalateWhen = "no_notify",
         policy: NotificationPolicyConfig | None = None,
+        stop_indoor_when_home: bool = False,
+        notify_indoor_when_away: bool = False,
     ) -> None:
         if not describers:
             raise ValueError("a describer chain needs at least one describer")
         self._describers = list(describers)
         self._escalate_when: EscalateWhen = escalate_when
         self._policy = policy or NotificationPolicyConfig()
+        self._stop_indoor_when_home = stop_indoor_when_home
+        self._notify_indoor_when_away = notify_indoor_when_away
 
     def needs_keyframes(self, allow_cloud: bool = True) -> bool:
         """Whether any describer that may run takes keyframes (so they must be extracted)."""
@@ -92,18 +102,40 @@ class DescriberChain:
             d.input_mode == "keyframes" and (allow_cloud or d.local) for d in self._describers
         )
 
-    def _escalate(self, description: ClipDescription, request: DescribeRequest) -> str | None:
-        """Why the clip goes to the next describer, or None to stop here."""
+    def nobody_home(self, someone_home: bool | None) -> bool:
+        """Whether the 'people inside when nobody is home' rule applies."""
+        return self._notify_indoor_when_away and someone_home is False
+
+    def _escalate(
+        self, description: ClipDescription, request: DescribeRequest, someone_home: bool | None
+    ) -> str | None:
+        """Why the clip goes to the next describer, None to stop here, or ``"home"`` to
+        stop because only people inside were seen while someone is home."""
         if self._escalate_when == "quiet" and is_quiet(description):
             return "quiet"
         if self._escalate_when == "no_notify":
             when = request.context.recorded_at_local
-            if not decide_for_description(self._policy, description, when).notify:
+            decision = decide_for_description(
+                self._policy, description, when, nobody_home=self.nobody_home(someone_home)
+            )
+            if not decision.notify:
+                if (
+                    self._stop_indoor_when_home
+                    and someone_home is True
+                    and description.people_indoor_visible > 0
+                ):
+                    return "home"
                 return "quiet" if is_quiet(description) else "no-notify"
         return None
 
-    def describe(self, request: DescribeRequest, allow_cloud: bool = True) -> ChainResult:
-        """Run the chain. ``allow_cloud=False`` (throttled clip) skips paid describers."""
+    def describe(
+        self,
+        request: DescribeRequest,
+        allow_cloud: bool = True,
+        someone_home: bool | None = None,
+    ) -> ChainResult:
+        """Run the chain. ``allow_cloud=False`` (throttled clip) skips paid describers;
+        ``someone_home`` is the presence at recording time (None: unknown or not used)."""
         steps: list[ChainStep] = []
         final: DescribeResult | None = None
         for describer in self._describers:
@@ -121,7 +153,10 @@ class DescriberChain:
                 steps.append(ChainStep(describer.name, result, "failed"))
                 continue
             final = result
-            reason = self._escalate(result.description, request)
+            reason = self._escalate(result.description, request, someone_home)
+            if reason == "home":
+                steps.append(ChainStep(describer.name, result, "home"))
+                break
             if reason is not None:
                 steps.append(ChainStep(describer.name, result, reason))
                 continue

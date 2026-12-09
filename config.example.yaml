@@ -159,6 +159,19 @@ web:
   vapid_subject: mailto:you@example.com # contact for the push services (any of your emails)
   session_days: 90
 
+# Who is home, from the family phones on the home Wi-Fi (ARP scan by the Pi, needs no
+# app on the phones). Start with 'observe' for a day or two and compare the Diagnostica
+# tab with reality, then switch to 'active'.
+presence:
+  mode: observe                 # off | observe | active
+  phones:                       # name: MAC on the home Wi-Fi (Android: Wi-Fi > network details)
+    Bruno: "aa:bb:cc:dd:ee:01"
+    Moglie: "aa:bb:cc:dd:ee:02"
+  scan_interval_s: 60
+  home_grace_min: 20            # still 'home' this long after the last answer
+  skip_escalation_when_home: true   # someone home: people only inside stop before Hydrogen
+  notify_indoor_when_away: true     # nobody home: people inside always notify
+
 phase0a:
   backends:
     - lmstudio_pc

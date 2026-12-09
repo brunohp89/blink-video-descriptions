@@ -192,3 +192,43 @@ def test_exhausted_credit_alerts_even_when_the_job_fails(
     assert worker.run_once()
     assert db.job_status(clip_id, "describe") == "pending"  # retried later
     assert [n.title for n in notifier.sent] == ["Credito Gemini esaurito"]
+
+
+def test_presence_active_stops_early_at_home_and_notifies_when_away(
+    tmp_path: Path, synthetic_clip: Path
+) -> None:
+    from blink_describer.config import PresenceConfig
+    from tests.test_chain import INSIDE_ONLY, TAMPERING
+
+    presence = PresenceConfig.model_validate(
+        {"mode": "active", "phones": {"Bruno": "aa:bb:cc:dd:ee:01"}}
+    )
+    config = _config(presence=presence)
+    db = Database(tmp_path / "db.sqlite")
+    noon = datetime(2026, 12, 8, 17, 0, tzinfo=UTC)  # 12:00 local: indoor window closed
+    home_clip = _add_clip(db, tmp_path, synthetic_clip, noon, n=1)
+    away_clip = _add_clip(db, tmp_path, synthetic_clip, noon + timedelta(hours=3), n=2)
+    db.add_presence_scan(noon - timedelta(minutes=1), ["Bruno"])
+    db.add_presence_scan(noon + timedelta(hours=3, minutes=-1), [])
+
+    lite, hydro = FakeDescriber("lite", INSIDE_ONLY), FakeDescriber("hydro", TAMPERING)
+    chain = DescriberChain(
+        [lite, hydro],
+        policy=config.notifications,
+        stop_indoor_when_home=True,
+        notify_indoor_when_away=True,
+    )
+    notifier = FakeNotifier()
+    clock = [noon + timedelta(seconds=30)]
+    worker = Worker(config, db, chain, [notifier], now=lambda: clock[0])
+
+    assert worker.run_once()
+    record = db.latest_description(home_clip)
+    assert record is not None and not record.notify and not hydro.calls
+
+    clock[0] = noon + timedelta(hours=3, seconds=30)
+    assert worker.run_once()
+    record = db.latest_description(away_clip)
+    assert record is not None and record.notify
+    assert record.notify_reasons == ("people_inside_nobody_home",)
+    assert not hydro.calls

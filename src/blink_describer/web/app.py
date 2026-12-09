@@ -30,6 +30,7 @@ from blink_describer.billing import estimate_balance
 from blink_describer.config import AppConfig, ConfigError
 from blink_describer.notifiers.base import Notification, NotifyError
 from blink_describer.notifiers.webpush import WebPushNotifier, public_key_from_private
+from blink_describer.presence import PresenceIndex, stays
 from blink_describer.storage import ClipView, Database, PushSubscription, utc_now
 from blink_describer.web.auth import LoginLimiter, verify_password
 
@@ -75,6 +76,27 @@ class SubscriptionIn(BaseModel):
 
 class BalanceIn(BaseModel):
     amount_usd: float = Field(ge=0, le=100_000)
+
+
+@dataclass(frozen=True)
+class PhonePresence:
+    name: str
+    home: bool
+    last_seen: datetime | None  # local time
+    stays: list[tuple[datetime, datetime | None]]  # local times, last 24 h
+
+
+@dataclass(frozen=True)
+class PresenceSummary:
+    mode: str
+    phones: list[PhonePresence]
+    scans_24h: int
+    # Clips of the period: people only inside, someone home, escalated past the first
+    # describer that saw them (observe mode: what 'active' would have stopped).
+    would_stop: int
+    would_stop_cost: float
+    stopped: int  # active mode: clips the chain stopped because someone was home
+    nobody_home_indoor: int  # people inside while nobody was home
 
 
 @dataclass(frozen=True)
@@ -411,6 +433,7 @@ def create_app(
             phones = db.push_subscription_count()
             estimate = estimate_balance(db)
             month_cost = db.monthly_cost(now())
+            presence = presence_summary(db, start)
         rows = [
             (model_label(u.provider, u.model) or "Non analizzate (tante clip ravvicinate)", u)
             for u in usage
@@ -434,8 +457,49 @@ def create_app(
                 "entered_local": estimate.entered_at.astimezone(tz) if estimate else None,
                 "threshold": config.cloud.low_balance_alert_usd,
                 "month_cost": month_cost,
+                "presence": presence,
             },
         )
+
+    def presence_summary(db: Database, start: datetime | None) -> PresenceSummary | None:
+        cfg = config.presence
+        if cfg is None or cfg.mode == "off":
+            return None
+        current = now()
+        grace = timedelta(minutes=cfg.home_grace_min)
+        recent = db.presence_scans(current - timedelta(hours=24), current)
+        phones = []
+        for name in cfg.phones:
+            seen = [when for when, names in recent if name in names]
+            last = seen[-1] if seen else None
+            phones.append(
+                PhonePresence(
+                    name=name,
+                    home=last is not None and current - last <= grace,
+                    last_seen=last.astimezone(tz) if last else None,
+                    stays=[
+                        (s.start.astimezone(tz), s.end.astimezone(tz) if s.end else None)
+                        for s in stays(recent, name, grace, current)
+                    ],
+                )
+            )
+        begin = start or datetime(2000, 1, 1, tzinfo=tz)
+        index = PresenceIndex(db.presence_scans(begin - grace, current), cfg)
+        would_stop, cost, stopped, away = 0, 0.0, 0, 0
+        for view in db.clip_views(begin, current, limit=100_000):
+            desc = view.description or {}
+            path = view.chain_path or ""
+            if ":home" in path:
+                stopped += 1
+            if not desc.get("people_indoor_visible"):
+                continue
+            home = index.at(view.recorded_at_utc)
+            if home is False:
+                away += 1
+            elif home is True and not view.notified and ":no-notify" in path:
+                would_stop += 1
+                cost += view.cost_usd
+        return PresenceSummary(cfg.mode, phones, len(recent), would_stop, cost, stopped, away)
 
     # --- media ---------------------------------------------------------------------
 

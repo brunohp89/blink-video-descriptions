@@ -23,6 +23,7 @@ from blink_describer.describers.chain import DescriberChain
 from blink_describer.describers.prompt import ClipContext
 from blink_describer.media import Keyframe, MediaError, extract_keyframes, make_thumbnail
 from blink_describer.notifiers.base import Notification, Notifier, NotifyError
+from blink_describer.presence import presence_at
 from blink_describer.rules.policy import decide_for_description
 from blink_describer.rules.throttle import ClipThrottle, ThrottleDecision
 from blink_describer.storage import ClipRecord, Database, Job, utc_now
@@ -38,6 +39,7 @@ _REASON_TAGS = {
     "animals": "paw_prints",
     "people_inside_evening_night": "house",
     "people_inside_unknown_time": "house",
+    "people_inside_nobody_home": "rotating_light",
 }
 
 
@@ -167,7 +169,8 @@ class Worker:
             context=context,
             keyframes=self._keyframes(clip, allow_cloud=not throttled),
         )
-        result = self._chain.describe(request, allow_cloud=not throttled)
+        someone_home = self._someone_home(clip)
+        result = self._chain.describe(request, allow_cloud=not throttled, someone_home=someone_home)
         self._check_balance(result.errors)
         final = result.final
         if final is None or final.description is None:
@@ -177,7 +180,12 @@ class Worker:
             raise RetryableError(f"no describer produced a description ({result.path})")
 
         desc = final.description
-        policy = decide_for_description(self._config.notifications, desc, context.recorded_at_local)
+        policy = decide_for_description(
+            self._config.notifications,
+            desc,
+            context.recorded_at_local,
+            nobody_home=self._chain.nobody_home(someone_home),
+        )
         reasons = policy.reasons
         notify = policy.notify
         age = now - clip.recorded_at_utc
@@ -215,6 +223,19 @@ class Worker:
         )
         if notify and self._notifiers:
             self._db.enqueue(clip.id, "notify", now)
+
+    def _someone_home(self, clip: ClipRecord) -> bool | None:
+        """Presence at recording time when it is in use ('active'), else None."""
+        presence = self._config.presence
+        if presence is None or presence.mode != "active":
+            return None
+        home = presence_at(self._db, presence, clip.recorded_at_utc)
+        logger.info(
+            "clip %d presence: %s",
+            clip.id,
+            {True: "someone home", False: "nobody home", None: "unknown"}[home],
+        )
+        return home
 
     def _check_balance(self, errors: Sequence[str]) -> None:
         # Alerts must never fail or retry the clip's job.

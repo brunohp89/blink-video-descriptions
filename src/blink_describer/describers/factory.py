@@ -35,6 +35,12 @@ def build_chain(config: AppConfig) -> DescriberChain:
     if config.pipeline is None:
         raise DescriberError("no pipeline.chain in the configuration")
     describers = [build_describer(name, config) for name in config.pipeline.chain]
+    presence = config.presence
+    active = presence if presence is not None and presence.mode == "active" else None
     return DescriberChain(
-        describers, escalate_when=config.pipeline.escalate_when, policy=config.notifications
+        describers,
+        escalate_when=config.pipeline.escalate_when,
+        policy=config.notifications,
+        stop_indoor_when_home=active is not None and active.skip_escalation_when_home,
+        notify_indoor_when_away=active is not None and active.notify_indoor_when_away,
     )

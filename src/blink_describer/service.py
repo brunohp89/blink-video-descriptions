@@ -106,6 +106,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         threads.append(
             _thread("worker", lambda: Worker(config, Database(db_path), chain, notifiers).run(stop))
         )
+    presence = config.presence
+    if presence is not None and presence.mode != "off":
+        from blink_describer.presence import PresenceMonitor
+
+        threads.append(
+            _thread("presence", lambda: PresenceMonitor(presence, Database(db_path)).run(stop))
+        )
     if not threads:
         logger.error("nothing to run")
         return 2

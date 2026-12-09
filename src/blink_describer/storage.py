@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -97,6 +98,14 @@ CREATE TABLE IF NOT EXISTS balance_snapshots (
     recorded_at TEXT NOT NULL
 );
 
+-- One row per presence scan: which configured phones answered on the home Wi-Fi.
+CREATE TABLE IF NOT EXISTS presence_scans (
+    id INTEGER PRIMARY KEY,
+    scanned_at TEXT NOT NULL,
+    seen TEXT NOT NULL               -- phone names separated by ';' (empty: none)
+);
+CREATE INDEX IF NOT EXISTS presence_scans_time ON presence_scans (scanned_at);
+
 -- Small key/value state (e.g. which balance snapshot already raised an alert).
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
@@ -175,6 +184,7 @@ class ClipView:
     provider: str | None
     model: str | None
     cost_usd: float
+    chain_path: str | None = None
 
 
 @dataclass(frozen=True)
@@ -524,6 +534,29 @@ class Database:
             params.append(to_iso(start_utc))
         return int(self._conn.execute(sql, params).fetchone()["n"])
 
+    # --- presence ---------------------------------------------------------------------
+
+    def add_presence_scan(self, scanned_at: datetime, seen: Sequence[str]) -> None:
+        self._conn.execute(
+            "INSERT INTO presence_scans (scanned_at, seen) VALUES (?, ?)",
+            (to_iso(scanned_at), ";".join(sorted(seen))),
+        )
+
+    def presence_scans(
+        self, start_utc: datetime, end_utc: datetime
+    ) -> list[tuple[datetime, tuple[str, ...]]]:
+        rows = self._conn.execute(
+            "SELECT scanned_at, seen FROM presence_scans"
+            " WHERE scanned_at >= ? AND scanned_at <= ? ORDER BY scanned_at",
+            (to_iso(start_utc), to_iso(end_utc)),
+        )
+        return [
+            (from_iso(r["scanned_at"]), tuple(n for n in r["seen"].split(";") if n)) for r in rows
+        ]
+
+    def prune_presence(self, before_utc: datetime) -> None:
+        self._conn.execute("DELETE FROM presence_scans WHERE scanned_at < ?", (to_iso(before_utc),))
+
     # --- Gemini balance and settings -------------------------------------------------
 
     def add_balance(self, amount_usd: float, now: datetime) -> int:
@@ -581,7 +614,7 @@ class Database:
     _VIEW_SQL = (
         "SELECT c.id, c.camera, c.recorded_at_utc, c.duration_s, c.thumb_path,"
         " d.summary, d.description_json, d.throttled, d.notify, d.notify_reasons,"
-        " d.backend, d.provider, d.model, COALESCE(d.cost_usd, 0) AS cost_usd"
+        " d.backend, d.provider, d.model, COALESCE(d.cost_usd, 0) AS cost_usd, d.chain_path"
         " FROM clips c LEFT JOIN descriptions d ON d.id ="
         " (SELECT MAX(id) FROM descriptions WHERE clip_id = c.id)"
     )
@@ -603,6 +636,7 @@ class Database:
             provider=row["provider"],
             model=row["model"],
             cost_usd=float(row["cost_usd"]),
+            chain_path=row["chain_path"],
         )
 
     def clip_views(

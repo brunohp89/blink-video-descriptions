@@ -11,6 +11,13 @@
 | `cloudflared.service` | Cloudflare Tunnel: publishes the app at `https://blink.casabk.stream` | the app is unreachable from outside; everything else keeps working |
 | `blink-watchdog.timer` | every 15 s restarts gadget, describer and web app if stopped; pushes "Sistema fermo" (with instructions) after ~30 s and "Sistema ripristinato" | no self-healing |
 
+Presence (optional, `presence:` in `config.yaml`): a thread of `blink-describer` scans
+the home Wi-Fi every minute (ARP) for the family phones. In `observe` mode it only
+records; the Diagnostica tab shows who is home, the last 24 h of stays and what the
+`active` mode would have saved. In `active` mode, with someone home, clips showing only
+people inside stop before Hydrogen; with nobody home, people inside always notify. If
+the scans stop (no data around a clip), the pipeline behaves as without presence.
+
 On the gaming PC (optional): LM Studio server and the GPU agent. When the PC is off or
 busy the chain starts from Gemini; nothing on the Pi stops.
 

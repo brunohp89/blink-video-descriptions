@@ -34,11 +34,13 @@ def decide(
     package: bool,
     unusual: bool,
     recorded_at_local: datetime | None,
+    nobody_home: bool = False,
 ) -> NotifyDecision:
     """Apply the notification policy to the facts of one clip.
 
     Works on plain values so the same logic scores both model output and the
-    hand-written labels used in Phase 0a.
+    hand-written labels used in Phase 0a. ``nobody_home`` (presence detection) makes
+    people inside notify at any hour.
     """
     reasons: list[str] = []
     if policy.on_people_outside and people_outside > 0:
@@ -52,7 +54,9 @@ def decide(
     if policy.on_animals and has_animals:
         reasons.append("animals")
     if people_inside > 0:
-        if recorded_at_local is None:
+        if nobody_home:
+            reasons.append("people_inside_nobody_home")
+        elif recorded_at_local is None:
             if policy.indoor_people_unknown_time == "notify":
                 reasons.append("people_inside_unknown_time")
         elif in_time_window(
@@ -66,6 +70,7 @@ def decide_for_description(
     policy: NotificationPolicyConfig,
     description: ClipDescription,
     recorded_at_local: datetime | None,
+    nobody_home: bool = False,
 ) -> NotifyDecision:
     return decide(
         policy,
@@ -76,4 +81,5 @@ def decide_for_description(
         package=description.package,
         unusual=description.unusual,
         recorded_at_local=recorded_at_local,
+        nobody_home=nobody_home,
     )

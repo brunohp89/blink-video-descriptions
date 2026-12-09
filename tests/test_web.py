@@ -299,3 +299,57 @@ def test_diagnostics_count_clips_by_recording_day(
     assert '<th class="num">3</th>' in always and "gemini-4-hydrogen" in always
     assert "spento o occupato): 1" in always
     assert "/static/app.css?v=" in always
+
+
+def test_diagnostics_presence_section(
+    tmp_path: Path, synthetic_clip: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from blink_describer.config import PresenceConfig
+
+    monkeypatch.setenv("WEB_PASSWORD_HASH", _HASH)
+    monkeypatch.setenv("WEB_SESSION_SECRET", "s" * 48)
+    monkeypatch.setenv("WEB_VAPID_PRIVATE_KEY", PRIVATE)
+    config = _config(tmp_path).model_copy(
+        update={
+            "presence": PresenceConfig.model_validate(
+                {"phones": {"Bruno": "aa:bb:cc:dd:ee:01", "Moglie": "aa:bb:cc:dd:ee:02"}}
+            )
+        }
+    )
+    db = Database(config.paths.db_path)
+    inside = {
+        "summary": "Una persona in casa vicino alla porta.",
+        "people_count": 0,
+        "people_indoor_visible": 1,
+        "animals": [],
+        "vehicles": [],
+        "package": False,
+        "unusual": False,
+    }
+    clip_id = _add(db, config, synthetic_clip, NOW - timedelta(minutes=30), None, 1)
+    db.add_description(
+        clip_id=clip_id,
+        backend="h",
+        provider="gemini",
+        model="gemini-4-hydrogen",
+        summary=inside["summary"],
+        description=inside,
+        raw_text=None,
+        chain_path="lite:no-notify > h:found",
+        throttled=False,
+        latency_ms=1,
+        cost_usd=0.0075,
+        notify=False,
+        notify_reasons=(),
+        now=NOW,
+    )
+    for minutes in (40, 30, 20, 10, 0):
+        db.add_presence_scan(NOW - timedelta(minutes=minutes), ["Bruno"])
+    db.close()
+    with TestClient(create_app(config, now=lambda: NOW), base_url="https://blink.test") as c:
+        _login(c)
+        page = c.get("/diagnostica").text
+    assert "Presenza in casa" in page and "In prova" in page
+    assert "Bruno" in page and "a casa" in page and "20:20–ora" in page
+    assert "Moglie" in page and "mai visto" in page
+    assert "con la presenza attiva 1 clip" in page and "$0.007" in page
