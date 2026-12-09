@@ -24,3 +24,4 @@ dist/
 # GPU agent and Phase 0a labels (local to each machine)
 gpu_agent_busy.txt
 labels*.csv
+gpu_agent.log*

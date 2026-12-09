@@ -108,7 +108,7 @@ Set it up on the gaming PC, in the repository folder:
    uv run python -m blink_describer.gpu_agent --print
    ```
 
-4. Start it: double-click `deploy\pc_agent\start_gpu_agent.cmd`. To start it at every login, press Win+R, type `shell:startup` and put a shortcut to that file there.
+4. Start it at every logon, hidden (Task Scheduler, restarts by itself, log in `gpu_agent.log`): in PowerShell, from the repository folder, `powershell -ExecutionPolicy Bypass -File deploy\pc_agent\install_autostart.ps1` (`-Remove` to undo). For a one-off run in a console window: double-click `deploy\pc_agent\start_gpu_agent.cmd`.
 5. Allow inbound TCP 8765 in Windows Firewall only from the Pi's IP (same rule as LM Studio's port 1234). When running Phase 0a on the PC itself no firewall rule is needed.
 
 LM Studio keeps a model in VRAM until its idle TTL expires, even while you game. A shorter TTL (e.g. 10 minutes) frees VRAM sooner.

@@ -26,6 +26,7 @@ import hmac
 import io
 import json
 import logging
+import logging.handlers
 import os
 import subprocess
 import sys
@@ -49,6 +50,10 @@ _NVIDIA_SMI_QUERY = "index,name,memory.total,memory.used,memory.free,utilization
 
 class GpuQueryError(RuntimeError):
     """nvidia-smi is missing or returned unusable output."""
+
+
+# Windows: run nvidia-smi/tasklist without flashing a console window (pythonw.exe).
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 @dataclass(frozen=True)
@@ -100,6 +105,7 @@ def _run_nvidia_smi() -> str:
             text=True,
             timeout=10,
             check=False,
+            creationflags=_NO_WINDOW,
         )
     except FileNotFoundError as exc:
         raise GpuQueryError("nvidia-smi not found on PATH") from exc
@@ -142,6 +148,7 @@ def running_process_names() -> set[str]:
             text=True,
             timeout=10,
             check=False,
+            creationflags=_NO_WINDOW,
         )
         return {row[0].lower() for row in csv.reader(io.StringIO(completed.stdout)) if row}
     names: set[str] = set()
@@ -223,8 +230,27 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="file with game executables, one per line (re-read on every request)",
     )
     parser.add_argument("--print", action="store_true", help="print one status and exit")
+    parser.add_argument(
+        "--log-file",
+        type=Path,
+        default=None,
+        help="also log here (1 MB, 3 backups); used when started without a console",
+    )
     args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    handlers: list[logging.Handler] = []
+    if sys.stderr is not None:  # None under pythonw.exe (no console)
+        handlers.append(logging.StreamHandler())
+    if args.log_file is not None:
+        handlers.append(
+            logging.handlers.RotatingFileHandler(
+                args.log_file, maxBytes=1_000_000, backupCount=3, encoding="utf-8"
+            )
+        )
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(message)s",
+        handlers=handlers or [logging.NullHandler()],
+    )
 
     if args.print:
         print(json.dumps(build_status(load_busy_list(args.busy_list)), indent=2))
