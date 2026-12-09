@@ -82,3 +82,36 @@ def test_prompt_guards_against_household_priming() -> None:
 
     assert "never report an animal because the notes say" in SYSTEM_PROMPT
     assert "Do not list pets seen only inside the house" in SYSTEM_PROMPT
+
+
+def test_summary_must_be_italian() -> None:
+    import json
+
+    import pytest
+
+    from blink_describer.describers.schema import (
+        InvalidDescriptionError,
+        foreign_words,
+        parse_description,
+    )
+
+    italian = [
+        "Una persona tiene in mano un oggetto all'ingresso del garage e si allontana.",
+        "Un uomo e una donna escono dalla porta a vetri sulla terrazza.",
+        "Uno scoiattolo corre sulla scala della terrazza vicino al cane.",
+        "Nessuna attività rilevante.",
+        "Un corriere lascia un pacco davanti alla porta del garage.",
+    ]
+    for text in italian:
+        assert len(foreign_words(text)) < 2, text
+
+    answer = {
+        "summary": "Una persona tiene un objeto en la entrada del garaje y se retira.",
+        "people_count": 1, "people_indoor_visible": 0, "vehicles": [], "animals": [],
+        "package": False, "activity": "other", "unusual": False, "confidence": 0.8,
+    }  # fmt: skip
+    with pytest.raises(InvalidDescriptionError, match="not in Italian"):
+        parse_description(json.dumps(answer))
+    english = {**answer, "summary": "A person walks near the door with a dog."}
+    with pytest.raises(InvalidDescriptionError):
+        parse_description(json.dumps(english))

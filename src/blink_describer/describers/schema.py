@@ -54,6 +54,24 @@ class InvalidDescriptionError(ValueError):
     """The model output is not valid JSON or does not match the schema."""
 
 
+# Words that appear in Spanish or English sentences but never in Italian ones. Two of
+# them in a summary mean the model answered in the wrong language (a local model once
+# wrote "Una persona tiene un objeto en la entrada del garaje y se retira").
+_FOREIGN_WORDS = frozenset(
+    (
+        "y", "el", "los", "las", "en", "es", "está", "están", "hacia", "desde", "pero", "muy",
+        "también", "objeto", "garaje", "sobre", "junto", "puerta", "calle", "perro", "hombre",
+        "mujer", "niño", "the", "and", "is", "are", "of", "with", "walks", "near", "door",
+        "dog", "man", "woman", "outside", "inside", "person",
+    )
+)  # fmt: skip
+
+
+def foreign_words(text: str) -> list[str]:
+    """Spanish/English-only words found in ``text`` (empty for Italian text)."""
+    return [w for w in re.findall(r"\w+", text.lower()) if w in _FOREIGN_WORDS]
+
+
 class ClipDescription(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -73,7 +91,11 @@ class ClipDescription(BaseModel):
     @field_validator("summary")
     @classmethod
     def _strip_summary(cls, value: str) -> str:
-        return value.strip()
+        value = value.strip()
+        found = foreign_words(value)
+        if len(found) >= 2:  # invalid output: retried, then the next describer
+            raise ValueError(f"summary is not in Italian ({', '.join(found[:4])})")
+        return value
 
     @field_validator("vehicles", "animals")
     @classmethod

@@ -38,7 +38,8 @@ one lives here or often goes somewhere. They never identify people.
 (for example "terrazza", not a translation of an English word).
 
 Fields:
-- "summary": one sentence in Italian, at most 20 words, present tense, no preamble. \
+- "summary": one sentence in ITALIAN (never Spanish, English or any other language), \
+at most 20 words, present tense, no preamble. \
 Mention people inside the house when visible.
 - "people_count": number of distinct people in the watched area during the clip.
 - "people_indoor_visible": number of distinct people seen only inside the living space.
