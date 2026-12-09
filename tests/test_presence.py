@@ -155,3 +155,13 @@ def test_empty_clips_stop_by_day_when_someone_home() -> None:
     assert path(22, True) == "lite:quiet > hydro:quiet"  # night: goes on
     assert path(11, False) == "lite:quiet > hydro:quiet"  # nobody home: goes on
     assert path(11, None) == "lite:quiet > hydro:quiet"  # presence unknown: as before
+
+
+def test_local_model_always_hands_on_to_the_first_cloud_describer() -> None:
+    from tests.test_chain import QUIET
+
+    qwen = FakeDescriber("qwen", QUIET, local=True)
+    lite, hydro = FakeDescriber("lite", INSIDE_ONLY), FakeDescriber("hydro", QUIET)
+    chain = DescriberChain([qwen, lite, hydro], stop_when_home=True, notify_indoor_when_away=True)
+    result = chain.describe(_request_at(11), someone_home=True)
+    assert result.path == "qwen:quiet > lite:home" and not hydro.calls

@@ -13,9 +13,10 @@ local model when the PC is free, otherwise starts from Flash-Lite, and only call
 Hydrogen for clips that the previous models would not notify.
 
 Presence (``someone_home``, from the phones on the home Wi-Fi): with
-``stop_when_home``, while someone is home a clip stops at the first describer that
-answers when it would not notify and shows only people inside (almost always one of
-the family) or nothing at all, saving the stronger, paid models. For empty clips this
+``stop_when_home``, while someone is home a clip stops at the first cloud describer
+(Flash-Lite) when it would not notify and shows only people inside (almost always one
+of the family) or nothing at all, saving the stronger model; the free local model
+always hands such clips on to the first cloud describer. For empty clips this
 applies only outside the evening/night window (``indoor_people_from``-``until``): at
 night an empty clip still goes on. With ``notify_indoor_when_away`` people inside
 notify when nobody is home, so such a clip stops there too because it notifies.
@@ -169,6 +170,10 @@ class DescriberChain:
                 continue
             final = result
             reason = self._escalate(result.description, request, someone_home)
+            if reason == "home" and describer.local:
+                # The free local model never stops the chain: the first cloud describer
+                # still checks; the presence stop only saves the stronger, paid ones.
+                reason = "quiet" if is_quiet(result.description) else "no-notify"
             if reason == "home":
                 steps.append(ChainStep(describer.name, result, "home"))
                 break
