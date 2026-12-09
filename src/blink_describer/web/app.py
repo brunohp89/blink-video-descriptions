@@ -39,6 +39,7 @@ from blink_describer.nlsearch import (
     InterpretError,
     apply_filters,
     describe_filters,
+    keywords,
 )
 from blink_describer.notifiers.base import Notification, NotifyError
 from blink_describer.notifiers.webpush import WebPushNotifier, public_key_from_private
@@ -576,14 +577,14 @@ def create_app(
         if not logged_in(request):
             return login_redirect(request)
         query = " ".join(q.split())[:200]
-        terms = [t for t in query.split(" ") if len(t) >= 2][:8]
+        terms = keywords(query)
         limit = 100
         understood: str | None = None
         ai_error: str | None = None
         with database() as db:
             cameras = db.cameras()
             views: list[ClipView] = []
-            if ai and ask is not None and terms:
+            if ai and ask is not None and query:
                 try:
                     answer = ask(query, local_today(), known_cameras(db))
                     db.add_extra_cost("search", answer.cost_usd, now())

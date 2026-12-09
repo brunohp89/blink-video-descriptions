@@ -11,11 +11,12 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, tzinfo
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from blink_describer.config import GeminiConfig
 from blink_describer.storage import ClipView, Database, fold
@@ -64,6 +65,54 @@ class SearchFilters(BaseModel):
     notified: bool | None = None
     words: list[str] = Field(default_factory=list, max_length=5)
 
+    # Models often answer null instead of [] or a bare string instead of a list.
+    @field_validator("cameras", "animals", "words", mode="before")
+    @classmethod
+    def _as_list(cls, value: object) -> object:
+        if value is None:
+            return []
+        if isinstance(value, str):
+            return [value] if value.strip() else []
+        return value
+
+    @field_validator("date_from", "date_to", "hour_from", "hour_to", mode="before")
+    @classmethod
+    def _empty_is_none(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
+
+
+def parse_answer(text: str) -> SearchFilters:
+    """The model's JSON answer, tolerating Markdown fences and nulls."""
+    cleaned = text.strip()
+    if cleaned.startswith("```"):
+        cleaned = cleaned.strip("`").removeprefix("json").strip()
+    data = json.loads(cleaned or "{}")
+    if not isinstance(data, dict):
+        raise ValueError(f"expected a JSON object, got {type(data).__name__}")
+    return SearchFilters.model_validate(data)
+
+
+STOPWORDS = frozenset(
+    (
+        "a", "ad", "al", "alla", "alle", "allo", "agli", "ai", "anche", "c", "che", "chi", "ci",
+        "cio", "come", "con", "cosa", "cui", "d", "da", "dal", "dalla", "dalle", "dei", "del",
+        "della", "delle", "dello", "dentro", "di", "dove", "e", "ed", "era", "erano", "essere",
+        "fa", "fra", "gli", "ha", "hanno", "ho", "i", "il", "in", "io", "l", "la", "le", "li",
+        "lo", "ma", "mi", "mostra", "mostrami", "ne", "nei", "nel", "nella", "nelle", "no", "non",
+        "o", "oggi", "ieri", "per", "piu", "po", "qual", "quale", "quali", "qualche", "qualcuno",
+        "quando", "quanti", "quante", "quanto", "quella", "quelle", "quello", "questa", "queste",
+        "questo", "se", "si", "sia", "sono", "sta", "stato", "stata", "su", "sul", "sulla",
+        "sulle", "tra", "trova", "trovami", "tu", "tutte", "tutti", "tutto", "un", "una", "uno",
+        "vedi", "video", "clip", "volta", "volte",
+    )
+)  # fmt: skip
+
+
+def keywords(text: str, limit: int = 8) -> list[str]:
+    """Words worth searching: no punctuation, no common Italian words."""
+    words = re.findall(r"\w+", text, flags=re.UNICODE)
+    return [w for w in words if len(w) >= 2 and fold(w) not in STOPWORDS][:limit]
+
 
 @dataclass(frozen=True)
 class Interpretation:
@@ -95,22 +144,30 @@ class GeminiInterpreter:
             f"Oggi è {_WEEKDAYS[today.weekday()]} {today.isoformat()}. "
             f"Camere: {', '.join(cameras) or 'nessuna'}.\nDomanda: {question}"
         )
-        try:
-            response = self._client.models.generate_content(
+
+        def ask(minimal_thinking: bool) -> object:
+            return self._client.models.generate_content(
                 model=self._config.model,
                 contents=text,
                 config=types.GenerateContentConfig(
                     system_instruction=PROMPT,
                     response_mime_type="application/json",
-                    max_output_tokens=400,
-                    thinking_config=types.ThinkingConfig(
-                        thinking_level=types.ThinkingLevel.MINIMAL
-                    ),
+                    max_output_tokens=600,
+                    thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel.MINIMAL)
+                    if minimal_thinking
+                    else None,
                 ),
             )
+
+        try:
+            try:
+                response = ask(minimal_thinking=True)
+            except errors.ClientError as exc:  # e.g. thinking level not supported
+                logger.warning("search model refused minimal thinking (%s): retrying", exc.code)
+                response = ask(minimal_thinking=False)
         except errors.APIError as exc:
             raise InterpretError(f"{exc.code}: {exc.message}") from exc
-        meta = response.usage_metadata
+        meta = response.usage_metadata  # type: ignore[attr-defined]
         cost = 0.0
         if meta is not None:
             output = (meta.candidates_token_count or 0) + (meta.thoughts_token_count or 0)
@@ -118,9 +175,11 @@ class GeminiInterpreter:
                 (meta.prompt_token_count or 0) * self._config.price_input_per_mtok
                 + output * self._config.price_output_per_mtok
             ) / 1_000_000
+        answer = response.text or ""  # type: ignore[attr-defined]
         try:
-            filters = SearchFilters.model_validate(json.loads(response.text or "{}"))
+            filters = parse_answer(answer)
         except (ValueError, ValidationError) as exc:
+            logger.warning("search model answer not understood: %r", answer[:500])
             raise InterpretError(f"unexpected answer: {exc}") from exc
         return Interpretation(filters, cost)
 

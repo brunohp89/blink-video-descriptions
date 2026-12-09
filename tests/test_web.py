@@ -503,7 +503,7 @@ def test_search(client: TestClient, tmp_path: Path) -> None:
     both = client.get("/cerca?q=persona+garage").text  # every term must match
     assert "Una persona entra nel garage." in both and "Un cane" not in both
     assert "Nessuna clip trovata" in client.get("/cerca?q=persona+cane").text
-    assert "Nessuna clip trovata" in client.get("/cerca?q=%25%25").text  # no LIKE wildcard
+    assert "Un cane" not in client.get("/cerca?q=%25%25").text  # punctuation is not a term
     assert "Un cane" in client.get("/cerca?q=terrazza&camera=Deck").text
     assert "Nessuna clip" in client.get("/cerca?q=terrazza&camera=Garage").text
 
@@ -694,3 +694,47 @@ def test_migration_adds_new_columns(tmp_path: Path) -> None:
     db = Database(path)
     assert db.push_prefs("https://push/x") == {"digest": True}
     assert db.recent_event("Deck", NOW) is None
+
+
+def test_model_answers_with_nulls_and_fences_are_accepted() -> None:
+    from blink_describer.nlsearch import keywords, parse_answer
+
+    answer = (
+        '```json\n{"date_from": null, "date_to": "", "hour_from": null, "hour_to": null,'
+        ' "cameras": null, "animals": null, "people_outside": true, "words": "bambin"}\n```'
+    )
+    filters = parse_answer(answer)
+    assert filters.cameras == [] and filters.animals == [] and filters.words == ["bambin"]
+    assert filters.people_outside is True and filters.date_to is None
+    assert keywords("Quando c'era un bambino?") == ["bambino"]
+    assert keywords("persona garage") == ["persona", "garage"]
+
+
+def test_ai_failure_falls_back_to_meaningful_keywords(
+    tmp_path: Path, synthetic_clip: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import date
+
+    from blink_describer.nlsearch import Interpretation, InterpretError
+
+    monkeypatch.setenv("WEB_PASSWORD_HASH", _HASH)
+    monkeypatch.setenv("WEB_SESSION_SECRET", "s" * 48)
+    monkeypatch.setenv("WEB_VAPID_PRIVATE_KEY", PRIVATE)
+    config = _config(tmp_path)
+    db = Database(config.paths.db_path)
+    child = {
+        "summary": "Un bambino gioca sulla terrazza.", "people_count": 1,
+        "people_indoor_visible": 0, "animals": [], "vehicles": [], "package": False,
+        "unusual": False,
+    }  # fmt: skip
+    _add(db, config, synthetic_clip, NOW - timedelta(hours=1), child, 1)
+    db.close()
+
+    def broken(question: str, today: date, cameras: object) -> Interpretation:
+        raise InterpretError("unexpected answer")
+
+    with TestClient(create_app(config, now=lambda: NOW, interpreter=broken),
+                    base_url="https://blink.test") as c:  # fmt: skip
+        _login(c)
+        page = c.get("/cerca?q=Quando+c%27era+un+bambino%3F&ai=1").text
+    assert "non è disponibile" in page and "Un bambino gioca sulla terrazza." in page
