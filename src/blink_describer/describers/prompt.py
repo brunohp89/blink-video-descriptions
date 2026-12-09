@@ -78,6 +78,8 @@ class ClipContext:
     duration_s: float
     # Free text about the household's own pets (from config ``household``).
     household: str | None = None
+    # How to tell apart the species seen around the house (config ``animal_guide``).
+    animal_guide: str | None = None
 
 
 def _part_of_day(hour: int) -> str:
@@ -101,6 +103,11 @@ def context_text(context: ClipContext) -> str:
     text = f"Camera: {camera}.{view} Recorded: {when}. Clip duration: {context.duration_s:.0f} s."
     if context.household:
         text += f"\nHousehold notes: {context.household}"
+    if context.animal_guide:
+        text += (
+            "\nAnimal identification guide (only to tell apart species you actually see; "
+            f"it does not mean any of them is in this clip):\n{context.animal_guide.strip()}"
+        )
     return text
 
 

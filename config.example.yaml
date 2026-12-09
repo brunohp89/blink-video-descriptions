@@ -19,6 +19,26 @@ cameras:
 household: >-
   We have one small, sandy/light-brown long-haired dachshund.
 
+# Optional: how to tell apart the species seen around the house, given to every model.
+# Looks, size against objects of the scene and movement only: never write that an animal
+# "comes often", it makes the models report it on empty clips.
+animal_guide: |
+  - Squirrel: small, grey or brown, a big bushy tail about as long as its body; moves in
+    quick hops and stops, sits up on its hind legs, climbs fences, posts, trees and stairs.
+  - Rabbit or hare: small to medium, brown-grey, long upright ears, short white tail; hops
+    on long hind legs and often sits still on the grass. Report both as "rabbit".
+  - Cat: medium, smooth body, long thin tail often held up; walks smoothly, jumps onto
+    fences and furniture.
+  - Fox: medium, slimmer and longer-legged than a cat, reddish-orange with dark legs, long
+    bushy tail with a white tip, pointed snout and ears; trots in a straight line.
+  - Skunk: about cat-sized but low and stocky, black with white stripes or a white patch,
+    large fluffy tail; slow, waddling walk.
+  - Deer: large, brown, long thin legs, about as tall as the deck railing or taller, white
+    under the tail.
+  - Dog: muzzle, ears and a tail that is not bushy; even a small dog is much bigger than a
+    squirrel and walks or trots instead of hopping. A small animal with a bushy tail is
+    not a dog.
+
 media:
   keyframes: 6               # frames per clip for keyframe-based describers
   keyframe_max_width: 768    # px; 1280 was slower with no visible gain in Phase 0a

@@ -191,3 +191,14 @@ def test_household_notes_reach_the_prompt() -> None:
     context = ClipContext("Deck", "terrazza", None, 10, household="A small sandy terrier.")
     assert "Household notes: A small sandy terrier." in context_text(context)
     assert "Household notes" not in context_text(CONTEXT)
+
+
+def test_animal_guide_is_framed_as_identification_only() -> None:
+    from dataclasses import replace
+
+    from blink_describer.describers.prompt import context_text
+
+    text = context_text(replace(CONTEXT, animal_guide="- Squirrel: bushy tail.\n"))
+    assert "it does not mean any of them is in this clip" in text
+    assert text.endswith("- Squirrel: bushy tail.")
+    assert "identification guide" not in context_text(CONTEXT)

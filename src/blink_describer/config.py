@@ -278,6 +278,10 @@ class AppConfig(_StrictModel):
     # Free text given to the models about the household's own pets, e.g.
     # "We have a small sandy-coloured terrier that often goes on the deck and patio."
     household: str | None = None
+    # Free text on how to tell apart the animal species seen around the house (looks,
+    # size against objects of the scene, movement). Given to every model. Write it as an
+    # identification guide, never as "these animals come here often" (that primes them).
+    animal_guide: str | None = None
     media: MediaConfig = Field(default_factory=MediaConfig)
     cloud: CloudConfig = Field(default_factory=CloudConfig)
     notifications: NotificationPolicyConfig = Field(default_factory=NotificationPolicyConfig)

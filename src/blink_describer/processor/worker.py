@@ -127,6 +127,7 @@ class Worker:
             recorded_at_local=clip.recorded_at_utc.astimezone(self._config.tz),
             duration_s=clip.duration_s,
             household=self._config.household,
+            animal_guide=self._config.animal_guide,
         )
 
     def _keyframes(self, clip: ClipRecord, allow_cloud: bool) -> list[Keyframe]:
