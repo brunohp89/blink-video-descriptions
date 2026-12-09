@@ -144,8 +144,46 @@ function setupDescribeButton() {
   });
 }
 
+function setupFeedback() {
+  const ok = document.querySelector("[data-feedback-ok]");
+  const open = document.querySelector("[data-feedback-open]");
+  const form = document.getElementById("feedback-form");
+  if (!ok || !open || !form) return;
+  const clip = form.dataset.clip;
+
+  async function send(body) {
+    try {
+      await api("POST", `/api/clip/${clip}/feedback`, body);
+      window.location.reload();
+    } catch (error) {
+      toast("Errore: " + error.message);
+    }
+  }
+
+  ok.addEventListener("click", () => send({ correct: true }));
+  open.addEventListener("click", () => {
+    form.hidden = !form.hidden;
+    if (!form.hidden) form.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const data = new FormData(form);
+    send({
+      correct: false,
+      people_outside: Number(data.get("people_outside") || 0),
+      people_inside: Number(data.get("people_inside") || 0),
+      animals: data.getAll("animals"),
+      vehicles: data.has("vehicles"),
+      package: data.has("package"),
+      unusual: data.has("unusual"),
+      note: String(data.get("note") || ""),
+    });
+  });
+}
+
 setupPauseToggles();
 setupDescribeButton();
+setupFeedback();
 
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/sw.js", { scope: "/" }).then(setupPush).catch(() => {});

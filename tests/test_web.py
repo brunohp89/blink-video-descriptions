@@ -444,3 +444,46 @@ def test_download_pause_and_describe_now(client: TestClient, tmp_path: Path) -> 
     assert client.post("/api/clip/999/describe", headers=headers).status_code == 404
     described = client.get("/clip/1").text  # already described: re-analyse
     assert "Rianalizza" in described and 'data-reanalyse="true"' in described
+
+
+def test_feedback_flow_and_export(client: TestClient, tmp_path: Path) -> None:
+    _login(client)
+    page = client.get("/clip/1").text  # the dog clip, described by Gemini
+    assert "La descrizione è giusta?" in page
+    assert 'value="dog" checked' in page  # form prefilled with what the model saw
+    assert "La descrizione è giusta?" not in client.get("/clip/3").text  # no description
+
+    headers = {"X-Requested-With": "fetch"}
+    url = "/api/clip/1/feedback"
+    assert client.post(url, json={"correct": True}).status_code == 403
+    assert client.post(url, json={"correct": True}, headers=headers).status_code == 200
+    assert "Confermata come giusta" in client.get("/clip/1").text
+
+    wrong = {
+        "correct": False,
+        "animals": ["squirrel"],
+        "note": "era uno scoiattolo, non un cane",
+    }
+    assert client.post(url, json=wrong, headers=headers).status_code == 200
+    page = client.get("/clip/1").text
+    assert "Segnalata come sbagliata" in page and "era uno scoiattolo" in page
+    assert 'value="squirrel" checked' in page and 'value="dog" checked' not in page
+    bad = {"correct": False, "animals": ["dragon"]}
+    assert client.post(url, json=bad, headers=headers).status_code == 422
+    assert client.post("/api/clip/3/feedback", json=wrong, headers=headers).status_code == 404
+
+    diag = client.get("/diagnostica?periodo=tutto").text
+    assert "0 giuste su 1 valutate (0%)" in diag and "era uno scoiattolo" in diag
+
+    csv_text = client.get("/feedback.csv").text
+    header, row = csv_text.strip().splitlines()
+    assert header.startswith("clip,people_outside,people_inside,animals")
+    assert row.startswith("2026/12/07/clip1.mp4,0,0,squirrel,")
+    assert ",wrong,Deck," in row and "Un cane attraversa la terrazza." in row
+
+    from blink_describer.evaluation import load_labels  # usable as Phase 0a labels
+
+    labels_path = tmp_path / "feedback.csv"
+    labels_path.write_text(csv_text)
+    label = load_labels(labels_path)["2026/12/07/clip1.mp4"]
+    assert label.animals == frozenset({"squirrel"}) and label.people_outside == 0

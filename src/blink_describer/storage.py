@@ -106,6 +106,25 @@ CREATE TABLE IF NOT EXISTS presence_scans (
 );
 CREATE INDEX IF NOT EXISTS presence_scans_time ON presence_scans (scanned_at);
 
+-- What the family says about a description: confirmed, or wrong with the right facts
+-- (same meaning as the Phase 0a labels) and a note. Kept per description, so a
+-- re-analysis gets its own rating and the history stays.
+CREATE TABLE IF NOT EXISTS feedback (
+    id INTEGER PRIMARY KEY,
+    clip_id INTEGER NOT NULL REFERENCES clips (id),
+    description_id INTEGER REFERENCES descriptions (id),
+    created_at TEXT NOT NULL,
+    correct INTEGER NOT NULL,
+    people_outside INTEGER NOT NULL,
+    people_inside INTEGER NOT NULL,
+    animals TEXT NOT NULL,           -- species separated by ';'
+    vehicles INTEGER NOT NULL,
+    package INTEGER NOT NULL,
+    unusual INTEGER NOT NULL,
+    note TEXT
+);
+CREATE INDEX IF NOT EXISTS feedback_clip ON feedback (clip_id);
+
 -- Small key/value state (e.g. which balance snapshot already raised an alert).
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
@@ -202,6 +221,36 @@ class ModelUsage:
     model: str | None
     clips: int
     cost_usd: float
+
+
+@dataclass(frozen=True)
+class FeedbackFacts:
+    """What is really in a clip (the family's answer)."""
+
+    people_outside: int
+    people_inside: int
+    animals: tuple[str, ...]
+    vehicles: bool
+    package: bool
+    unusual: bool
+
+
+@dataclass(frozen=True)
+class FeedbackRecord:
+    clip_id: int
+    description_id: int | None
+    created_at: datetime
+    correct: bool
+    facts: FeedbackFacts
+    note: str | None
+    # The rated description and its clip, for statistics and the export.
+    camera: str | None = None
+    recorded_at_utc: datetime | None = None
+    archive_path: Path | None = None
+    provider: str | None = None
+    model: str | None = None
+    summary: str | None = None
+    chain_path: str | None = None
 
 
 @dataclass(frozen=True)
@@ -460,6 +509,94 @@ class Database:
             " VALUES (?, ?, ?, ?, ?)",
             (clip_id, channel, to_iso(now), title, message),
         )
+
+    def latest_description_id(self, clip_id: int) -> int | None:
+        row = self._conn.execute(
+            "SELECT MAX(id) AS id FROM descriptions WHERE clip_id = ?", (clip_id,)
+        ).fetchone()
+        return None if row["id"] is None else int(row["id"])
+
+    # --- feedback ----------------------------------------------------------------------
+
+    def add_feedback(
+        self,
+        clip_id: int,
+        description_id: int | None,
+        correct: bool,
+        facts: FeedbackFacts,
+        note: str | None,
+        now: datetime,
+    ) -> None:
+        self._conn.execute(
+            "INSERT INTO feedback (clip_id, description_id, created_at, correct,"
+            " people_outside, people_inside, animals, vehicles, package, unusual, note)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                clip_id,
+                description_id,
+                to_iso(now),
+                int(correct),
+                facts.people_outside,
+                facts.people_inside,
+                ";".join(facts.animals),
+                int(facts.vehicles),
+                int(facts.package),
+                int(facts.unusual),
+                note,
+            ),
+        )
+
+    _FEEDBACK_SQL = (
+        "SELECT f.*, c.camera, c.recorded_at_utc, c.archive_path,"
+        " d.provider, d.model, d.summary, d.chain_path"
+        " FROM feedback f JOIN clips c ON c.id = f.clip_id"
+        " LEFT JOIN descriptions d ON d.id = f.description_id"
+    )
+
+    @staticmethod
+    def _feedback(row: sqlite3.Row) -> FeedbackRecord:
+        return FeedbackRecord(
+            clip_id=row["clip_id"],
+            description_id=row["description_id"],
+            created_at=from_iso(row["created_at"]),
+            correct=bool(row["correct"]),
+            facts=FeedbackFacts(
+                people_outside=row["people_outside"],
+                people_inside=row["people_inside"],
+                animals=tuple(a for a in row["animals"].split(";") if a),
+                vehicles=bool(row["vehicles"]),
+                package=bool(row["package"]),
+                unusual=bool(row["unusual"]),
+            ),
+            note=row["note"],
+            camera=row["camera"],
+            recorded_at_utc=from_iso(row["recorded_at_utc"]),
+            archive_path=Path(row["archive_path"]),
+            provider=row["provider"],
+            model=row["model"],
+            summary=row["summary"],
+            chain_path=row["chain_path"],
+        )
+
+    def latest_feedback(self, clip_id: int) -> FeedbackRecord | None:
+        row = self._conn.execute(
+            self._FEEDBACK_SQL + " WHERE f.clip_id = ? ORDER BY f.id DESC LIMIT 1", (clip_id,)
+        ).fetchone()
+        return None if row is None else self._feedback(row)
+
+    def feedback_list(self, start_utc: datetime | None = None) -> list[FeedbackRecord]:
+        """Latest rating of each rated description, clips recorded since ``start_utc``,
+        newest clip first."""
+        sql = (
+            self._FEEDBACK_SQL + " WHERE f.id = (SELECT MAX(id) FROM feedback g"
+            " WHERE g.clip_id = f.clip_id AND g.description_id IS f.description_id)"
+        )
+        params: list[Any] = []
+        if start_utc is not None:
+            sql += " AND c.recorded_at_utc >= ?"
+            params.append(to_iso(start_utc))
+        sql += " ORDER BY c.recorded_at_utc DESC, f.id DESC"
+        return [self._feedback(r) for r in self._conn.execute(sql, params)]
 
     def was_notified(self, clip_id: int) -> bool:
         row = self._conn.execute(

@@ -9,7 +9,9 @@ contain nothing private and sit behind Cloudflare Access anyway).
 
 from __future__ import annotations
 
+import csv
 import hashlib
+import io
 import logging
 import os
 import re
@@ -33,7 +35,14 @@ from blink_describer.notifiers.base import Notification, NotifyError
 from blink_describer.notifiers.webpush import WebPushNotifier, public_key_from_private
 from blink_describer.presence import PresenceIndex, presence_at, stays
 from blink_describer.rules.policy import decide
-from blink_describer.storage import ClipView, Database, PushSubscription, utc_now
+from blink_describer.storage import (
+    ClipView,
+    Database,
+    FeedbackFacts,
+    FeedbackRecord,
+    PushSubscription,
+    utc_now,
+)
 from blink_describer.web.auth import LoginLimiter, verify_password
 
 logger = logging.getLogger(__name__)
@@ -76,6 +85,17 @@ class SubscriptionIn(BaseModel):
     keys: dict[str, str]
 
 
+class FeedbackIn(BaseModel):
+    correct: bool
+    people_outside: int = Field(default=0, ge=0, le=50)
+    people_inside: int = Field(default=0, ge=0, le=50)
+    animals: list[str] = Field(default_factory=list, max_length=20)
+    vehicles: bool = False
+    package: bool = False
+    unusual: bool = False
+    note: str | None = Field(default=None, max_length=1000)
+
+
 class PauseIn(BaseModel):
     camera: str | None = None  # None: every camera
     paused: bool
@@ -104,6 +124,40 @@ class PresenceSummary:
     would_stop_cost: float
     stopped: int  # active mode: clips the chain stopped because someone was home
     nobody_home_indoor: int  # people inside while nobody was home
+
+
+def facts_of(description: dict[str, object] | None) -> FeedbackFacts:
+    """The facts a model reported, in the feedback's terms."""
+    desc = description or {}
+
+    def number(key: str) -> int:
+        value = desc.get(key)
+        return value if isinstance(value, int) else 0
+
+    animals = desc.get("animals")
+    return FeedbackFacts(
+        people_outside=number("people_count"),
+        people_inside=number("people_indoor_visible"),
+        animals=tuple(str(a) for a in animals) if isinstance(animals, list) else (),
+        vehicles=bool(desc.get("vehicles")),
+        package=bool(desc.get("package")),
+        unusual=bool(desc.get("unusual")),
+    )
+
+
+@dataclass(frozen=True)
+class FeedbackSummary:
+    rated: int
+    correct: int
+    by_model: list[tuple[str, int, int]]  # label, rated, correct
+    recent_wrong: list[tuple[FeedbackRecord, datetime, str]]  # record, local time, model
+
+
+FEEDBACK_CSV_FIELDS = [
+    "clip", "people_outside", "people_inside", "animals", "vehicles", "package", "unusual",
+    "notes", "verdict", "camera", "recorded_at_local", "provider", "model", "model_summary",
+    "chain_path", "feedback_at",
+]  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -489,15 +543,30 @@ def create_app(
         with database() as db:
             view = db.clip_view(clip_id)
             pending = db.job_status(clip_id, "describe_now") in ("pending", "running")
+            feedback = db.latest_feedback(clip_id)
+            current_id = db.latest_description_id(clip_id)
         if view is None:
             raise HTTPException(status_code=404)
         local = view.recorded_at_utc.astimezone(tz)
+        feedback_current = feedback is not None and feedback.description_id == current_id
+        prefill = (
+            feedback.facts
+            if feedback is not None and feedback_current and not feedback.correct
+            else facts_of(view.description)
+        )
         return templates.TemplateResponse(
             request,
             "clip.html",
             {
                 "clip": view,
                 "describe_pending": pending,
+                "feedback": feedback,
+                "feedback_current": feedback_current,
+                "feedback_local": feedback.created_at.astimezone(tz) if feedback else None,
+                "prefill": prefill,
+                "animal_options": [
+                    (key, label, key in prefill.animals) for key, label in _ANIMALS_IT.items()
+                ],
                 # Any clip already processed once (described or not) can be (re)analysed.
                 "can_describe": view.chain_path is not None,
                 "local": local,
@@ -527,6 +596,7 @@ def create_app(
             presence = presence_summary(db, start)
             indoor = current_indoor(db)
             pause = pause_state(db)
+            feedback = feedback_summary(db, start)
         rows = [
             (model_label(u.provider, u.model) or "Non analizzate (pausa o clip ravvicinate)", u)
             for u in usage
@@ -553,7 +623,32 @@ def create_app(
                 "presence": presence,
                 "indoor": indoor,
                 "pause": pause,
+                "feedback": feedback,
             },
+        )
+
+    def feedback_summary(db: Database, start: datetime | None) -> FeedbackSummary:
+        records = db.feedback_list(start)
+        by_model: dict[str, list[int]] = {}
+        for r in records:
+            label = model_label(r.provider, r.model) or "?"
+            counts = by_model.setdefault(label, [0, 0])
+            counts[0] += 1
+            counts[1] += int(r.correct)
+        wrong = [
+            (
+                r,
+                (r.recorded_at_utc or r.created_at).astimezone(tz),
+                model_label(r.provider, r.model) or "?",
+            )
+            for r in records
+            if not r.correct
+        ]
+        return FeedbackSummary(
+            rated=len(records),
+            correct=sum(r.correct for r in records),
+            by_model=[(label, n, ok) for label, (n, ok) in sorted(by_model.items())],
+            recent_wrong=wrong[:10],
         )
 
     def known_cameras(db: Database) -> list[str]:
@@ -683,6 +778,76 @@ def create_app(
         with database() as db:
             db.remove_push_subscription(body.endpoint)
         return {"ok": True}
+
+    @app.post("/api/clip/{clip_id}/feedback")
+    def clip_feedback(request: Request, clip_id: int, body: FeedbackIn) -> dict[str, bool]:
+        require_api(request)
+        unknown = [a for a in body.animals if a not in _ANIMALS_IT]
+        if unknown:
+            raise HTTPException(status_code=422, detail=f"unknown animals: {unknown}")
+        with database() as db:
+            view = db.clip_view(clip_id)
+            if view is None or view.description is None:
+                raise HTTPException(status_code=404)
+            facts = (
+                facts_of(view.description)
+                if body.correct
+                else FeedbackFacts(
+                    people_outside=body.people_outside,
+                    people_inside=body.people_inside,
+                    animals=tuple(dict.fromkeys(body.animals)),
+                    vehicles=body.vehicles,
+                    package=body.package,
+                    unusual=body.unusual,
+                )
+            )
+            note = (body.note or "").strip() or None
+            db.add_feedback(
+                clip_id, db.latest_description_id(clip_id), body.correct, facts, note, now()
+            )
+        return {"ok": True}
+
+    @app.get("/feedback.csv", response_model=None)
+    def feedback_csv(request: Request) -> Response:
+        if not logged_in(request):
+            return login_redirect(request)
+        with database() as db:
+            records = db.feedback_list()
+        out = io.StringIO()
+        writer = csv.DictWriter(out, fieldnames=FEEDBACK_CSV_FIELDS)
+        writer.writeheader()
+        for r in records:
+            clip = r.archive_path
+            if clip is not None and clip.resolve().is_relative_to(archive_dir):
+                clip = clip.resolve().relative_to(archive_dir)
+            writer.writerow(
+                {
+                    "clip": clip.as_posix() if clip is not None else "",
+                    "people_outside": r.facts.people_outside,
+                    "people_inside": r.facts.people_inside,
+                    "animals": ";".join(r.facts.animals),
+                    "vehicles": "yes" if r.facts.vehicles else "",
+                    "package": "yes" if r.facts.package else "",
+                    "unusual": "yes" if r.facts.unusual else "",
+                    "notes": r.note or "",
+                    "verdict": "correct" if r.correct else "wrong",
+                    "camera": r.camera or "",
+                    "recorded_at_local": r.recorded_at_utc.astimezone(tz).isoformat()
+                    if r.recorded_at_utc
+                    else "",
+                    "provider": r.provider or "",
+                    "model": r.model or "",
+                    "model_summary": r.summary or "",
+                    "chain_path": r.chain_path or "",
+                    "feedback_at": r.created_at.astimezone(tz).isoformat(),
+                }
+            )
+        stamp = local_today().isoformat()
+        return Response(
+            out.getvalue(),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="feedback_{stamp}.csv"'},
+        )
 
     @app.post("/api/pause")
     def set_pause(request: Request, body: PauseIn) -> dict[str, bool]:

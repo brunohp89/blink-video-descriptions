@@ -38,6 +38,17 @@ recorded and archived but are stored as "not analysed" (no cost, no notification
 banner on both tabs says what is paused. A clip's page has **Analizza ora** to describe
 it anyway (ignores pause and throttle) and **Scarica video** to download the MP4.
 
+## Feedback on descriptions
+
+Each described clip has **👍 Giusta / 👎 Sbagliata**. "Sbagliata" opens a form prefilled
+with what the model reported (people outside and inside, animals, vehicle, package,
+suspicious behaviour) plus a free note: correct only what is wrong. Ratings are kept per
+description, so a re-analysed clip can be rated again. The Diagnostica tab shows the
+share of correct descriptions per model and the latest wrong ones, and
+**Scarica tutte le valutazioni (CSV)** exports them in the Phase 0a labels format
+(`clip` relative to the archive, plus verdict, model, model summary and note), ready
+for `evaluation.load_labels` and future prompt or model comparisons.
+
 ## Stop and start
 
 ```bash
