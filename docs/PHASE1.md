@@ -137,6 +137,9 @@ app (password), then Chrome menu > **Add to home screen** (or "Install app"). Op
 app from the new icon and tap the bell to enable notifications; "Invia notifica di
 prova" at the bottom checks delivery.
 
+Verified on 2026-12-09: push notifications arrive on both phones with the clip image,
+also through Cloudflare Access.
+
 ## 8. Diagnostics tab and Gemini credit
 
 The app's **Diagnostica** tab shows clips per model (today, 7 days, this month, all
