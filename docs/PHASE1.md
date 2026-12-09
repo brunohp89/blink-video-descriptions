@@ -72,6 +72,12 @@ curl -s -H "Authorization: Bearer $LMSTUDIO_API_KEY" http://<pc-ip>:1234/v1/mode
 curl -s -H "Authorization: Bearer $GPU_AGENT_TOKEN" http://<pc-ip>:8765/status
 ```
 
+Use the PC's **LAN** address (`ipconfig`: Ethernet or Wi-Fi adapter, e.g. `192.168.0.x`),
+not the VPN adapter's: with NordVPN on the PC, `ipconfig` also lists NordLynx with an
+address like `10.5.0.2`, which the Pi cannot reach (symptom: `GPU agent unavailable
+(ConnectTimeout)` in the log, `curl` exit code 28). Verified on 2026-12-09: with the LAN
+address, the agent and LM Studio answer the Pi with NordVPN connected on the PC.
+
 When the PC is off, the chain starts from Gemini Flash-Lite automatically.
 
 ## 5. Services
