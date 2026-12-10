@@ -455,16 +455,23 @@ def test_download_pause_and_describe_now(client: TestClient, tmp_path: Path) -> 
 
 def test_feedback_flow_and_export(client: TestClient, tmp_path: Path) -> None:
     _login(client)
+    headers = {"X-Requested-With": "fetch"}
+    url = "/api/clip/1/feedback"
     page = client.get("/clip/1").text  # the dog clip, described by Gemini
-    assert "La descrizione è giusta?" in page
+    assert "Chi sei?" in page and 'data-who="Bruno"' in page  # names from presence
+    assert client.post(url, json={"correct": True}, headers=headers).status_code == 409
+    assert client.post("/api/me", json={"name": "Nobody"}, headers=headers).status_code == 422
+    assert client.post("/api/me", json={"name": "Bruno"}, headers=headers).json() == {
+        "who": "Bruno"
+    }
+    page = client.get("/clip/1").text
+    assert "La descrizione è giusta?" in page and "(Bruno" in page
     assert 'value="dog" checked' in page  # form prefilled with what the model saw
     assert "La descrizione è giusta?" not in client.get("/clip/3").text  # no description
 
-    headers = {"X-Requested-With": "fetch"}
-    url = "/api/clip/1/feedback"
     assert client.post(url, json={"correct": True}).status_code == 403
     assert client.post(url, json={"correct": True}, headers=headers).status_code == 200
-    assert "Confermata come giusta" in client.get("/clip/1").text
+    assert "<strong>Bruno</strong>: ✅ giusta" in client.get("/clip/1").text
 
     wrong = {
         "correct": False,
@@ -473,8 +480,9 @@ def test_feedback_flow_and_export(client: TestClient, tmp_path: Path) -> None:
     }
     assert client.post(url, json=wrong, headers=headers).status_code == 200
     page = client.get("/clip/1").text
-    assert "Segnalata come sbagliata" in page and "era uno scoiattolo" in page
+    assert "<strong>Bruno</strong>: ❌ sbagliata" in page and "era uno scoiattolo" in page
     assert 'value="squirrel" checked' in page and 'value="dog" checked' not in page
+    assert "Sono d'accordo con" not in page  # nothing to copy from oneself
     bad = {"correct": False, "animals": ["dragon"]}
     assert client.post(url, json=bad, headers=headers).status_code == 422
     assert client.post("/api/clip/3/feedback", json=wrong, headers=headers).status_code == 404
@@ -487,6 +495,7 @@ def test_feedback_flow_and_export(client: TestClient, tmp_path: Path) -> None:
     assert header.startswith("clip,people_outside,people_inside,animals")
     assert row.startswith("2026/12/07/clip1.mp4,0,0,squirrel,")
     assert ",wrong,Deck," in row and "Un cane attraversa la terrazza." in row
+    assert row.endswith(",Bruno")
 
     from blink_describer.evaluation import load_labels  # usable as Phase 0a labels
 
@@ -803,8 +812,39 @@ def test_hardening_push_hosts_ai_origin_csv_and_global_login_limit(
         c.get("/cerca?q=cane&ai=1", headers={"Sec-Fetch-Site": "same-origin"})
         limited = c.get("/cerca?q=cane&ai=1").text
         assert calls == ["cane"] and "Limite giornaliero" in limited
-        c.post(
-            "/api/clip/1/feedback", json={"correct": True}, headers={"X-Requested-With": "fetch"}
-        )
+        fetch = {"X-Requested-With": "fetch"}
+        c.post("/api/me", json={"name": "Bruno"}, headers=fetch)
+        c.post("/api/clip/1/feedback", json={"correct": True}, headers=fetch)
         row = c.get("/feedback.csv").text.splitlines()[1]
         assert "'=HYPERLINK" in row
+
+
+def test_two_people_rate_and_copy(client: TestClient, tmp_path: Path) -> None:
+    headers = {"X-Requested-With": "fetch"}
+    url = "/api/clip/1/feedback"
+    _login(client)
+    client.post("/api/me", json={"name": "Bruno"}, headers=headers)
+    wrong = {"correct": False, "animals": ["squirrel"], "note": "era uno scoiattolo"}
+    assert client.post(url, json=wrong, headers=headers).status_code == 200
+
+    with TestClient(client.app, base_url="https://blink.test") as other:  # the other phone
+        _login(other)
+        other.post("/api/me", json={"name": "Moglie"}, headers=headers)
+        page = other.get("/clip/1").text
+        assert "<strong>Bruno</strong>: ❌ sbagliata" in page and "era uno scoiattolo" in page
+        assert 'data-copy-from="Bruno"' in page
+        copy = {"correct": True, "copy_from": "Bruno"}
+        assert other.post(url, json=copy, headers=headers).status_code == 200
+        page = other.get("/clip/1").text
+        assert "<strong>Moglie</strong>: ❌ sbagliata" in page  # same verdict and note
+        assert page.count("era uno scoiattolo") >= 2
+        assert other.post(url, json={"correct": True}, headers=headers).status_code == 200
+        assert "<strong>Moglie</strong>: ✅ giusta" in other.get("/clip/1").text
+        missing = {"correct": True, "copy_from": "Nessuno"}
+        assert other.post(url, json=missing, headers=headers).status_code == 404
+
+    page = client.get("/clip/1").text  # Bruno sees both opinions
+    assert "<strong>Bruno</strong>: ❌ sbagliata" in page
+    assert "<strong>Moglie</strong>: ✅ giusta" in page and 'data-copy-from="Moglie"' in page
+    diag = client.get("/diagnostica?periodo=tutto").text
+    assert "1 giuste su 2 valutate (50%)" in diag

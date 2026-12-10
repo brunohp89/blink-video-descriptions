@@ -144,6 +144,31 @@ function setupDescribeButton() {
   });
 }
 
+function setupWho() {
+  for (const el of document.querySelectorAll("[data-who]")) {
+    el.addEventListener("click", async (event) => {
+      event.preventDefault();
+      try {
+        await api("POST", "/api/me", { name: el.dataset.who });
+        window.location.reload();
+      } catch (error) {
+        toast("Errore: " + error.message);
+      }
+    });
+  }
+  for (const el of document.querySelectorAll("[data-copy-from]")) {
+    el.addEventListener("click", async () => {
+      const clip = document.getElementById("feedback-form").dataset.clip;
+      try {
+        await api("POST", `/api/clip/${clip}/feedback`, { correct: true, copy_from: el.dataset.copyFrom });
+        window.location.reload();
+      } catch (error) {
+        toast("Errore: " + error.message);
+      }
+    });
+  }
+}
+
 function setupFeedback() {
   const ok = document.querySelector("[data-feedback-ok]");
   const open = document.querySelector("[data-feedback-open]");
@@ -209,6 +234,7 @@ async function setupPhonePrefs() {
 setupPauseToggles();
 setupDescribeButton();
 setupFeedback();
+setupWho();
 setupPhonePrefs();
 
 if ("serviceWorker" in navigator) {

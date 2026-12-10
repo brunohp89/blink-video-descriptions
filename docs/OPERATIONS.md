@@ -82,6 +82,9 @@ it anyway (ignores pause and throttle) and **Scarica video** to download the MP4
 
 ## Feedback on descriptions
 
+Each phone picks once who uses it (**Chi sei?**, names from `web.people` or
+`presence.phones`); ratings are signed and both phones see each other's, with **Sono
+d'accordo con …** to copy the other's verdict and note, or their own different one.
 Each described clip has **👍 Giusta / 👎 Sbagliata**. "Sbagliata" opens a form prefilled
 with what the model reported (people outside and inside, animals, vehicle, package,
 suspicious behaviour) plus a free note: correct only what is wrong. Ratings are kept per

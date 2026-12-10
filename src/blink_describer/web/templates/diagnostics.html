@@ -108,7 +108,7 @@
     <p class="small"><strong>Ultime segnalate come sbagliate</strong></p>
     <ul class="wrong-list">
       {% for r, local, model in feedback.recent_wrong %}
-      <li><a href="/clip/{{ r.clip_id }}">{{ local.strftime("%d/%m %H:%M") }} · {{ r.camera or "Camera" }}</a> <span class="muted small">({{ model }})</span>{% if r.note %}<div class="muted small">{{ r.note }}</div>{% endif %}</li>
+      <li><a href="/clip/{{ r.clip_id }}">{{ local.strftime("%d/%m %H:%M") }} · {{ r.camera or "Camera" }}</a> <span class="muted small">({{ model }}{% if r.author %} · {{ r.author }}{% endif %})</span>{% if r.note %}<div class="muted small">{{ r.note }}</div>{% endif %}</li>
       {% endfor %}
     </ul>
     {% endif %}

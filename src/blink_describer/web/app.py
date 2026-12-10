@@ -100,8 +100,13 @@ class PushPrefsIn(BaseModel):
     digest: bool | None = None  # None: only read the current preferences
 
 
+class WhoIn(BaseModel):
+    name: str = Field(max_length=40)  # "" forgets the choice
+
+
 class FeedbackIn(BaseModel):
     correct: bool
+    copy_from: str | None = Field(default=None, max_length=40)  # agree with this person
     people_outside: int = Field(default=0, ge=0, le=50)
     people_inside: int = Field(default=0, ge=0, le=50)
     animals: list[str] = Field(default_factory=list, max_length=20)
@@ -171,7 +176,7 @@ class FeedbackSummary:
 FEEDBACK_CSV_FIELDS = [
     "clip", "people_outside", "people_inside", "animals", "vehicles", "package", "unusual",
     "notes", "verdict", "camera", "recorded_at_local", "provider", "model", "model_summary",
-    "chain_path", "feedback_at",
+    "chain_path", "feedback_at", "author",
 ]  # fmt: skip
 
 
@@ -401,6 +406,7 @@ def create_app(
     db_path = config.paths.db_path
     archive_dir = config.paths.archive_dir.resolve()
     limiter = LoginLimiter()
+    people = list(web.people) or (list(config.presence.phones) if config.presence else [])
     all_logins = LoginLimiter(max_failures=20, base_block_s=300.0)
     ask = interpreter if interpreter is not None else build_interpreter(config)
     templates = Jinja2Templates(directory=HERE / "templates")
@@ -655,16 +661,18 @@ def create_app(
         with database() as db:
             view = db.clip_view(clip_id)
             pending = db.job_status(clip_id, "describe_now") in ("pending", "running")
-            feedback = db.latest_feedback(clip_id)
             current_id = db.latest_description_id(clip_id)
+            ratings = db.feedback_by_author(clip_id, current_id)
+            previous = db.latest_feedback(clip_id) if not ratings else None
         if view is None:
             raise HTTPException(status_code=404)
         local = view.recorded_at_utc.astimezone(tz)
-        feedback_current = feedback is not None and feedback.description_id == current_id
+        who = me(request)
+        mine = next((r for r in ratings if r.author == who), None)
+        if previous is not None and previous.description_id == current_id:
+            previous = None
         prefill = (
-            feedback.facts
-            if feedback is not None and feedback_current and not feedback.correct
-            else facts_of(view.description)
+            mine.facts if mine is not None and not mine.correct else facts_of(view.description)
         )
         return templates.TemplateResponse(
             request,
@@ -672,9 +680,11 @@ def create_app(
             {
                 "clip": view,
                 "describe_pending": pending,
-                "feedback": feedback,
-                "feedback_current": feedback_current,
-                "feedback_local": feedback.created_at.astimezone(tz) if feedback else None,
+                "ratings": [(r, r.created_at.astimezone(tz)) for r in ratings],
+                "mine": mine,
+                "previous": previous,
+                "who": who,
+                "people": people,
                 "prefill": prefill,
                 "animal_options": [
                     (key, label, key in prefill.animals) for key, label in _ANIMALS_IT.items()
@@ -801,6 +811,11 @@ def create_app(
             return False
         db.set_setting(key, str(used + 1))
         return True
+
+    def me(request: Request) -> str | None:
+        """Who uses this phone (chosen once, kept in the session cookie)."""
+        who = request.session.get("who")
+        return who if isinstance(who, str) and who in people else None
 
     def known_cameras(db: Database) -> list[str]:
         return sorted(set(config.cameras) | set(db.cameras()))
@@ -933,9 +948,23 @@ def create_app(
             db.remove_push_subscription(body.endpoint)
         return {"ok": True}
 
+    @app.post("/api/me")
+    def set_me(request: Request, body: WhoIn) -> dict[str, str | None]:
+        require_api(request)
+        if body.name and body.name not in people:
+            raise HTTPException(status_code=422, detail="unknown name")
+        if body.name:
+            request.session["who"] = body.name
+        else:
+            request.session.pop("who", None)
+        return {"who": me(request)}
+
     @app.post("/api/clip/{clip_id}/feedback")
     def clip_feedback(request: Request, clip_id: int, body: FeedbackIn) -> dict[str, bool]:
         require_api(request)
+        who = me(request)
+        if people and who is None:
+            raise HTTPException(status_code=409, detail="choose who you are first")
         unknown = [a for a in body.animals if a not in _ANIMALS_IT]
         if unknown:
             raise HTTPException(status_code=422, detail=f"unknown animals: {unknown}")
@@ -943,6 +972,22 @@ def create_app(
             view = db.clip_view(clip_id)
             if view is None or view.description is None:
                 raise HTTPException(status_code=404)
+            current_id = db.latest_description_id(clip_id)
+            if body.copy_from is not None:  # "I agree with ...": same verdict, facts, note
+                source = next(
+                    (
+                        r
+                        for r in db.feedback_by_author(clip_id, current_id)
+                        if r.author == body.copy_from
+                    ),
+                    None,
+                )
+                if source is None:
+                    raise HTTPException(status_code=404, detail="nothing to copy")
+                db.add_feedback(
+                    clip_id, current_id, source.correct, source.facts, source.note, now(), who
+                )
+                return {"ok": True}
             facts = (
                 facts_of(view.description)
                 if body.correct
@@ -956,9 +1001,7 @@ def create_app(
                 )
             )
             note = (body.note or "").strip() or None
-            db.add_feedback(
-                clip_id, db.latest_description_id(clip_id), body.correct, facts, note, now()
-            )
+            db.add_feedback(clip_id, current_id, body.correct, facts, note, now(), who)
         return {"ok": True}
 
     @app.get("/feedback.csv", response_model=None)
@@ -999,6 +1042,7 @@ def create_app(
                     "model_summary": cell(r.summary or ""),
                     "chain_path": r.chain_path or "",
                     "feedback_at": r.created_at.astimezone(tz).isoformat(),
+                    "author": cell(r.author or ""),
                 }
             )
         stamp = local_today().isoformat()

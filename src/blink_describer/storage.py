@@ -125,7 +125,8 @@ CREATE TABLE IF NOT EXISTS feedback (
     vehicles INTEGER NOT NULL,
     package INTEGER NOT NULL,
     unusual INTEGER NOT NULL,
-    note TEXT
+    note TEXT,
+    author TEXT                      -- who rated (one person per phone); NULL: unknown
 );
 CREATE INDEX IF NOT EXISTS feedback_clip ON feedback (clip_id);
 
@@ -263,6 +264,7 @@ class FeedbackRecord:
     correct: bool
     facts: FeedbackFacts
     note: str | None
+    author: str | None = None
     # The rated description and its clip, for statistics and the export.
     camera: str | None = None
     recorded_at_utc: datetime | None = None
@@ -319,6 +321,9 @@ class Database:
         columns = {r["name"] for r in self._conn.execute("PRAGMA table_info(notifications)")}
         if "event_tag" not in columns:
             self._conn.execute("ALTER TABLE notifications ADD COLUMN event_tag TEXT")
+        columns = {r["name"] for r in self._conn.execute("PRAGMA table_info(feedback)")}
+        if "author" not in columns:
+            self._conn.execute("ALTER TABLE feedback ADD COLUMN author TEXT")
         columns = {r["name"] for r in self._conn.execute("PRAGMA table_info(push_subscriptions)")}
         if "digest" not in columns:
             self._conn.execute(
@@ -619,11 +624,12 @@ class Database:
         facts: FeedbackFacts,
         note: str | None,
         now: datetime,
+        author: str | None = None,
     ) -> None:
         self._conn.execute(
             "INSERT INTO feedback (clip_id, description_id, created_at, correct,"
-            " people_outside, people_inside, animals, vehicles, package, unusual, note)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " people_outside, people_inside, animals, vehicles, package, unusual, note,"
+            " author) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 clip_id,
                 description_id,
@@ -636,6 +642,7 @@ class Database:
                 int(facts.package),
                 int(facts.unusual),
                 note,
+                author,
             ),
         )
 
@@ -662,6 +669,7 @@ class Database:
                 unusual=bool(row["unusual"]),
             ),
             note=row["note"],
+            author=row["author"],
             camera=row["camera"],
             recorded_at_utc=from_iso(row["recorded_at_utc"]),
             archive_path=Path(row["archive_path"]),
@@ -677,12 +685,25 @@ class Database:
         ).fetchone()
         return None if row is None else self._feedback(row)
 
+    def feedback_by_author(self, clip_id: int, description_id: int | None) -> list[FeedbackRecord]:
+        """Each person's latest rating of one description, oldest first."""
+        rows = self._conn.execute(
+            self._FEEDBACK_SQL
+            + " WHERE f.clip_id = ? AND f.description_id IS ? AND f.id = (SELECT MAX(id)"
+            " FROM feedback g WHERE g.clip_id = f.clip_id"
+            " AND g.description_id IS f.description_id AND g.author IS f.author)"
+            " ORDER BY f.id",
+            (clip_id, description_id),
+        )
+        return [self._feedback(r) for r in rows]
+
     def feedback_list(self, start_utc: datetime | None = None) -> list[FeedbackRecord]:
-        """Latest rating of each rated description, clips recorded since ``start_utc``,
-        newest clip first."""
+        """Each person's latest rating of each rated description, clips recorded since
+        ``start_utc``, newest clip first."""
         sql = (
             self._FEEDBACK_SQL + " WHERE f.id = (SELECT MAX(id) FROM feedback g"
-            " WHERE g.clip_id = f.clip_id AND g.description_id IS f.description_id)"
+            " WHERE g.clip_id = f.clip_id AND g.description_id IS f.description_id"
+            " AND g.author IS f.author)"
         )
         params: list[Any] = []
         if start_utc is not None:

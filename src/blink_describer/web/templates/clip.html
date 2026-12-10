@@ -29,16 +29,24 @@
 
   {% if clip.summary %}
   <section class="feedback" aria-label="Valutazione della descrizione">
-    {% if feedback and feedback_current %}
-    <p class="feedback-state">
-      {% if feedback.correct %}✅ Confermata come giusta{% else %}❌ Segnalata come sbagliata{% endif %}
-      <span class="muted small">il {{ feedback_local.strftime("%d/%m %H:%M") }}</span>
-    </p>
-    {% if feedback.note %}<p class="muted small">Nota: {{ feedback.note }}</p>{% endif %}
-    {% elif feedback %}
-    <p class="muted small">La descrizione precedente era stata {% if feedback.correct %}confermata{% else %}segnalata come sbagliata{% endif %}; questa non è ancora valutata.</p>
+    {% for r, when in ratings %}
+    <div class="rating">
+      <p class="feedback-state"><strong>{{ r.author or "Qualcuno" }}</strong>: {% if r.correct %}✅ giusta{% else %}❌ sbagliata{% endif %}
+        <span class="muted small">· {{ when.strftime("%d/%m %H:%M") }}</span></p>
+      {% if r.note %}<p class="muted small">“{{ r.note }}”</p>{% endif %}
+      {% if who and r.author and r.author != who %}<button class="action small" type="button" data-copy-from="{{ r.author }}">📋 Sono d'accordo con {{ r.author }}</button>{% endif %}
+    </div>
+    {% endfor %}
+    {% if previous %}
+    <p class="muted small">La descrizione precedente era stata {% if previous.correct %}confermata{% else %}segnalata come sbagliata{% endif %}{% if previous.author %} da {{ previous.author }}{% endif %}; questa non è ancora valutata.</p>
     {% endif %}
-    <p class="feedback-question">La descrizione è giusta?</p>
+    {% if people and not who %}
+    <p class="feedback-question">Chi sei? <span class="muted small">(una volta sola su questo telefono)</span></p>
+    <div class="clip-actions flush">
+      {% for name in people %}<button class="action" type="button" data-who="{{ name }}">{{ name }}</button>{% endfor %}
+    </div>
+    {% else %}
+    <p class="feedback-question">{% if mine %}Cambia la tua valutazione{% else %}La descrizione è giusta?{% endif %}{% if who %} <span class="muted small">({{ who }}{% if people|length > 1 %} · <a class="link" href="#" data-who="">non sono io</a>{% endif %})</span>{% endif %}</p>
     <div class="clip-actions flush">
       <button class="action" type="button" data-feedback-ok="{{ clip.id }}">👍 Giusta</button>
       <button class="action" type="button" data-feedback-open>👎 Sbagliata</button>
@@ -56,9 +64,10 @@
       <label class="check"><input type="checkbox" name="vehicles"{% if prefill.vehicles %} checked{% endif %}> Veicolo in movimento</label>
       <label class="check"><input type="checkbox" name="package"{% if prefill.package %} checked{% endif %}> Pacco</label>
       <label class="check"><input type="checkbox" name="unusual"{% if prefill.unusual %} checked{% endif %}> Comportamento sospetto</label>
-      <label>Cosa è sbagliato? <textarea name="note" rows="3" maxlength="1000" placeholder="es. nessuno ha toccato la presa; era uno scoiattolo, non un cane">{% if feedback and feedback_current and feedback.note %}{{ feedback.note }}{% endif %}</textarea></label>
+      <label>Cosa è sbagliato? <textarea name="note" rows="3" maxlength="1000" placeholder="es. nessuno ha toccato la presa; era uno scoiattolo, non un cane">{% if mine and mine.note %}{{ mine.note }}{% endif %}</textarea></label>
       <button class="action primary" type="submit">Invia segnalazione</button>
     </form>
+    {% endif %}
   </section>
   {% endif %}
 </main>

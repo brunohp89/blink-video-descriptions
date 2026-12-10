@@ -315,6 +315,9 @@ class WebConfig(_StrictModel):
     vapid_private_key_env: str = "WEB_VAPID_PRIVATE_KEY"
     vapid_subject: str = "mailto:admin@example.com"
     session_days: int = Field(default=90, ge=1, le=400)
+    # Names offered by "Chi sei?" (each phone picks one, to sign its ratings). Empty:
+    # the names of presence.phones.
+    people: list[str] = Field(default_factory=list)
     page_size: int = Field(default=60, ge=10, le=500)
 
 
