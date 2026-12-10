@@ -1,1 +1,1 @@
-"""Notifier protocol and implementations: ntfy, Pushover (Phase 1)."""
+"""Notifier protocol (base.py) and Web Push to the phones (webpush.py)."""

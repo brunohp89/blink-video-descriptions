@@ -168,7 +168,6 @@ NotifierFactory = Callable[[Sequence[PushSubscription]], Sequence[Notifier]]
 
 
 def build_notifiers(config: AppConfig) -> NotifierFactory:
-    from blink_describer.notifiers.ntfy import NtfyNotifier
     from blink_describer.notifiers.webpush import WebPushNotifier
 
     def factory(subscriptions: Sequence[PushSubscription]) -> Sequence[Notifier]:
@@ -178,8 +177,6 @@ def build_notifiers(config: AppConfig) -> NotifierFactory:
                 notifiers.append(WebPushNotifier(config.web, None, subscriptions=subscriptions))
             except NotifyError as exc:
                 logger.error("web push unavailable: %s", exc)
-        if config.ntfy is not None:
-            notifiers.append(NtfyNotifier(config.ntfy))
         return notifiers
 
     return factory

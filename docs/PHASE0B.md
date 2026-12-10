@@ -133,6 +133,8 @@ It prints `NEW` when a clip appears and `STABLE` when it is complete and readabl
 
 ## 7. Clips and latency
 
+(The monitor used here, `ingest/watch.py`, was removed after the phase closed; it is in the git history before 2026-12-10.)
+
 Walk in front of each camera a few times. For each event write down the time you moved and the time the Blink notification arrived on the phone. Check:
 
 - the clip appears in the monitor and `name_parsed` is `True` in the CSV (confirms the `blink/YY-MM/YY-MM-DD/HH-MM-SS_<camera>_<seq>.mp4` layout and UTC times);

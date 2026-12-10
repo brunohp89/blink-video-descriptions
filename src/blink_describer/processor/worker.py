@@ -34,18 +34,6 @@ from blink_describer.storage import ClipRecord, Database, Job, utc_now
 
 logger = logging.getLogger(__name__)
 
-# ntfy-style tags (emoji shortcodes) per notification reason.
-_REASON_TAGS = {
-    "people_outside": "bust_in_silhouette",
-    "vehicles": "car",
-    "package": "package",
-    "unusual": "warning",
-    "animals": "paw_prints",
-    "people_inside_evening_night": "house",
-    "people_inside_unknown_time": "house",
-    "people_inside_nobody_home": "rotating_light",
-}
-
 
 class RetryableError(RuntimeError):
     """The job could not complete now and should be retried later."""
@@ -306,12 +294,7 @@ class Worker:
         if record is None or not record.notify or record.summary is None:
             return None
         local = clip.recorded_at_utc.astimezone(self._config.tz)
-        unusual = "unusual" in record.notify_reasons
-        priority = 3
-        if self._config.ntfy is not None:
-            priority = self._config.ntfy.unusual_priority if unusual else self._config.ntfy.priority
-        if unusual:
-            priority = 5
+        priority = 5 if "unusual" in record.notify_reasons else 3
         web = self._config.web
         base = web.base_url.rstrip("/") if web is not None else None
         return Notification(
@@ -319,7 +302,6 @@ class Worker:
             message=record.summary,
             attachment=clip.thumb_path,
             priority=priority,
-            tags=tuple(_REASON_TAGS[r] for r in record.notify_reasons if r in _REASON_TAGS),
             click_url=f"{base}/clip/{clip.id}" if base else None,
             image_url=f"{base}/media/thumb/{clip.id}" if base and clip.thumb_path else None,
         )

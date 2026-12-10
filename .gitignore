@@ -6,7 +6,6 @@ config.yaml
 *.mp4
 *.mov
 *.jpg
-!tests/fixtures/**
 clips/
 results/
 

@@ -3,21 +3,8 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from blink_describer.report import clips_per_day, csv_summary
+from blink_describer.report import clips_per_day
 from blink_describer.storage import Database
-
-
-def test_csv_summary(tmp_path: Path) -> None:
-    path = tmp_path / "watch.csv"
-    path.write_text(
-        "clip,recorded_at_utc,stable_delay_s\n"
-        "a,2026-12-07T20:00:00+00:00,18.0\n"
-        "b,2026-12-07T21:00:00+00:00,21.0\n"
-        "c,2026-12-07T22:00:00+00:00,\n"
-    )
-    text = csv_summary(path)
-    assert "3 clips" in text and "median 20 s" in text and "without delay: 1" in text
-    assert "not found" in csv_summary(tmp_path / "missing.csv")
 
 
 def test_clips_per_day(tmp_path: Path) -> None:

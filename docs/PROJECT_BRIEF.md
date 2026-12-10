@@ -274,7 +274,7 @@ Original plan:
 
 **Phase 0b: Gadget spike (2026-12-07 to 2026-12-10, closed: go)**
 
-Step-by-step procedure, safety checks and go/no-go criteria: `docs/PHASE0B.md`. Tools: `python -m blink_describer.gadget` (create-image/up/down/status), `python -m blink_describer.ingest.watch` (read-only monitor: clip appearance, stability, delays, CSV), `deploy/systemd/blink-gadget.service`.
+Step-by-step procedure, safety checks and go/no-go criteria: `docs/PHASE0B.md`. Tools: `python -m blink_describer.gadget` (create-image/up/down/status), `python -m blink_describer.ingest.watch` (read-only monitor: clip appearance, stability, delays, CSV; removed after the phase), `deploy/systemd/blink-gadget.service`.
 
 Throttle (decided 2026-12-07): per camera, a window opens at the first clip and lasts `window_s` (default 600 s); only the first `max_clips` (default 3, Deck 2) are sent to paid describers, the rest are archived and can still use the free local model. Implemented in `rules/throttle.py`, enforced by `DescriberChain.describe(allow_cloud=False)`; wiring into the processor is Phase 1.
 

@@ -244,17 +244,6 @@ class DigestConfig(_StrictModel):
     at: time = time(21, 30)  # local time; quote it in YAML ("21:30")
 
 
-class NtfyConfig(_StrictModel):
-    """Self-hosted ntfy server on the Pi, reached by the phone over Tailscale."""
-
-    server: str  # e.g. http://127.0.0.1:2586
-    topic: str
-    token_env: str | None = "NTFY_TOKEN"
-    timeout_s: float = Field(default=10.0, gt=0)
-    priority: int = Field(default=3, ge=1, le=5)
-    unusual_priority: int = Field(default=5, ge=1, le=5)
-
-
 class WorkerConfig(_StrictModel):
     poll_s: float = Field(default=2.0, gt=0)
     max_attempts: int = Field(default=8, ge=1)
@@ -347,7 +336,6 @@ class AppConfig(_StrictModel):
     digest: DigestConfig = Field(default_factory=DigestConfig)
     health: HealthConfig = Field(default_factory=HealthConfig)
     search: SearchConfig | None = None
-    ntfy: NtfyConfig | None = None
     web: WebConfig | None = None
     presence: PresenceConfig | None = None
     describers: dict[str, DescriberConfig] = Field(min_length=1)

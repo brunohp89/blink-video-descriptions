@@ -2,18 +2,16 @@
 
     sudo /opt/blink-describer/.venv/bin/python -m blink_describer.report
 
-Prints uptime, power (``vcgencmd get_throttled``), the SSD's USB link, the Phase 0b
-monitor CSV summary, disk/USB kernel errors, watchdog interventions and clips per
+Prints uptime, power (``vcgencmd get_throttled``), the SSD's USB link,
+disk/USB kernel errors, watchdog interventions and clips per
 day. Read-only.
 """
 
 from __future__ import annotations
 
 import argparse
-import csv
 import itertools
 import sqlite3
-import statistics
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -51,26 +49,6 @@ def _grep(text: str, patterns: Sequence[str], last: int) -> list[str]:
     return lines[-last:]
 
 
-def csv_summary(path: Path) -> str:
-    if not path.is_file():
-        return f"({path} not found)"
-    rows = list(csv.DictReader(path.open()))
-    if not rows:
-        return "(empty)"
-    delays = sorted(float(r["stable_delay_s"]) for r in rows if r.get("stable_delay_s"))
-    text = (
-        f"{len(rows)} clips, recorded {rows[0]['recorded_at_utc'][:16]} -> "
-        f"{rows[-1]['recorded_at_utc'][:16]} UTC"
-    )
-    if delays:
-        p95 = delays[int(0.95 * (len(delays) - 1))]
-        text += (
-            f"\nstable after: median {statistics.median(delays):.0f} s, p95 {p95:.0f} s, "
-            f"max {delays[-1]:.0f} s; without delay: {len(rows) - len(delays)}"
-        )
-    return text
-
-
 def clips_per_day(db_path: Path, tz_name: str, days: int = 7) -> list[str]:
     from zoneinfo import ZoneInfo
 
@@ -103,7 +81,6 @@ def clips_per_day(db_path: Path, tz_name: str, days: int = 7) -> list[str]:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m blink_describer.report")
     parser.add_argument("--config", type=Path, default=Path("/opt/blink-describer/config.yaml"))
-    parser.add_argument("--csv", type=Path, default=Path("/opt/blink-describer/phase0b_watch.csv"))
     args = parser.parse_args(argv)
     try:
         config = load_config(args.config)
@@ -119,8 +96,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     _section("SSD USB LINK (5000M = USB 3)")
     tree = _run("lsusb", "-t").splitlines()
     print("\n".join(line for line in tree if "Mass Storage" in line or "Bus" in line) or tree[0])
-    _section("PHASE 0B MONITOR CSV")
-    print(csv_summary(args.csv))
     _section("KERNEL: DISK AND USB (journal, 2 days)")
     # The journal keeps the kernel log for days; dmesg's ring buffer is overwritten by
     # the loop mounts of every ingest scan within hours.

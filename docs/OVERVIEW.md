@@ -216,7 +216,6 @@ blink-video-descriptions/
 | `gadget/` | the pretend USB drive (Linux "configfs") and its command line |
 | `ingest/image.py` | opens the drive image safely (read-only, or read-write only for the cleanup) |
 | `ingest/service.py` | finds new clips, copies them to the archive, queues them for description |
-| `ingest/watch.py` | Phase 0b monitor that measured how fast clips appear (no longer used) |
 | `processor/worker.py` | for each clip: thumbnail, which AI, description, notify or not, grouping per event |
 | `describers/` | the AI side: `prompt.py` (instructions to the models), `schema.py` (the answer format, Italian check), `chain.py` (PC, then Flash-Lite, then Hydrogen), `local_vision.py` (gaming PC), `gemini.py` (Google), `factory.py` (builds them from the config) |
 | `gpu_guard.py`, `lmstudio.py` | ask the gaming PC whether the GPU is free and the model loaded |
@@ -224,7 +223,7 @@ blink-video-descriptions/
 | `rules/policy.py` | the notification rules (people outside, inside, time of day, nobody home) |
 | `rules/throttle.py` | limits paid analyses when a camera records many clips in a row |
 | `presence.py` | who is home: looks for the family phones on the Wi-Fi |
-| `notifiers/` | how notifications leave: `webpush.py` (phones), `ntfy.py` (optional, unused) |
+| `notifiers/` | how notifications leave: `base.py` (common format), `webpush.py` (to the phones) |
 | `billing.py` | estimated Gemini credit and its alerts |
 | `disk.py` | SSD and drive space, with alerts |
 | `health.py` | alerts for silent failures (AI failing, drive not read, no clips, watchdog off) |
@@ -246,7 +245,7 @@ blink-video-descriptions/
 | `deploy/harden.sh` | one-off security setup (web.env, permissions) |
 | `deploy/boot/` | the line to add to the Pi's boot configuration for the USB gadget |
 | `deploy/pc_agent/` | how the GPU agent starts on the gaming PC |
-| `experiments/` | `phase0a_describe.py` (runs several models on labelled clips), `rescore.py` (recomputes scores), `import_app_clips.py` (Phase 0a only) |
+| `experiments/` | `phase0a_describe.py` (runs several models on labelled clips, e.g. the ratings CSV), `rescore.py` (recomputes scores and simulates the chain) |
 | `tests/` | one test file per module (`test_web.py` for the app, `test_worker.py` for the worker, ...); `uv run pytest` runs them all |
 | `docs/` | `OVERVIEW.md` (this page), `PHASE1.md` (installation), `OPERATIONS.md` (daily use), `PHASE0B.md` (USB tests, historical), `PROJECT_BRIEF.md` (design and decisions) |
 

@@ -25,7 +25,6 @@ from blink_describer.describers.base import DescriberError
 from blink_describer.describers.factory import build_chain
 from blink_describer.ingest.service import IngestService
 from blink_describer.notifiers.base import Notifier, NotifyError
-from blink_describer.notifiers.ntfy import NtfyNotifier
 from blink_describer.notifiers.webpush import WebPushNotifier
 from blink_describer.processor.worker import Worker
 from blink_describer.storage import Database
@@ -40,8 +39,6 @@ def build_notifiers(config: AppConfig) -> list[Notifier]:
             notifiers.append(WebPushNotifier(config.web, config.paths.db_path))
         except NotifyError as exc:
             logger.error("web push disabled: %s", exc)
-    if config.ntfy is not None:
-        notifiers.append(NtfyNotifier(config.ntfy))
     return notifiers
 
 

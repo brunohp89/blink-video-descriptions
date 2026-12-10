@@ -98,7 +98,6 @@ def test_describe_then_notify(tmp_path: Path, synthetic_clip: Path) -> None:
     assert sent.title == "Garage 20:27"
     assert sent.message == "Un corriere lascia un pacco davanti alla porta."
     assert sent.attachment == clip.thumb_path
-    assert "package" in sent.tags
     assert db.job_status(clip_id, "notify") == "done"
     assert not worker.run_once()
 

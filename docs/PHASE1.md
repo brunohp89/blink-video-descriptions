@@ -111,7 +111,6 @@ maintenance, stop the timer first or it undoes your stop within 15 seconds:
 sudo systemctl stop blink-watchdog.timer
 ```
 
-Stop the Phase 0b monitor first if it is still running (`sudo pkill -f blink_describer.ingest.watch`).
 
 Logs:
 

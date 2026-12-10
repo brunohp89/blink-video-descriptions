@@ -24,7 +24,7 @@ src/blink_describer/
   describers/        # Describer protocol, prompt, schema, LM Studio and Gemini backends
   rules/policy.py    # notification policy (who/what/when triggers a push)
   gadget/            # USB mass-storage gadget (configfs): create-image, up, down, status
-  ingest/            # read-only image access; watch.py = Phase 0b clip monitor
+  ingest/            # drive image access (read-only scans) and the ingest service
   rules/throttle.py  # per-camera burst limit for paid analysis
   storage.py         # SQLite: clips, ingest ledger, job queue, descriptions, notifications
   processor/worker.py  # describe + notify jobs (thumbnail, throttle, chain, policy, event grouping)
@@ -39,13 +39,10 @@ src/blink_describer/
   watchdog.py        # restarts stopped services, pushes outages, healthchecks.io heartbeat
   report.py          # one-command health report of the Pi
   gpu_agent.py       # on the gaming PC: GPU load and games running (Task Scheduler)
-  service.py         # python -m blink_describer: ingest + worker threads (systemd unit in deploy/)
-  notifiers/         # Notifier protocol: Web Push (default), ntfy
+  notifiers/         # Notifier protocol and Web Push to the phones
   web/               # installable web app: clip list, player, descriptions, push
-  gpu_agent.py       # runs on the gaming PC: reports GPU load and running games
   gpu_guard.py       # asks the agent before every local LLM call
   evaluation.py      # Phase 0a labels and precision/recall
-  sources/ prefilter/ ui/   # later
 experiments/
   phase0a_describe.py
 deploy/
@@ -145,14 +142,7 @@ C:\Users\<you>\blink-sample\
 
 Pass the parent folder with `--clips C:\Users\<you>\blink-sample`.
 
-Clips saved from the Blink app (named like `Deck_2026-11-15T16_01_51.mp4`) can be added to the same tree. The script copies them, never moves them, converting the local time in the name to UTC; a dry run shows the plan first:
-
-```bash
-uv run python experiments/import_app_clips.py --src "G:\Il mio Drive\Blink" --dest C:\Users\<you>\blink-sample --dry-run
-uv run python experiments/import_app_clips.py --src "G:\Il mio Drive\Blink" --dest C:\Users\<you>\blink-sample
-```
-
-Check one clip first: if a clip named 09:57 shows daylight, the app names are in local time (default); if it is dark, add `--names-are-utc`. Aim for 30 to 50 clips that include real events outside (a person in the yard, a delivery, someone at night), clips with people only inside, and false positives (wind, lights, shadows).
+Aim for 30 to 50 clips that include real events outside (a person in the yard, a delivery, someone at night), clips with people only inside, and false positives (wind, lights, shadows).
 
 ### Labels
 
