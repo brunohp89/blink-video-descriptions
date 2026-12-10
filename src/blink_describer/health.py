@@ -9,6 +9,8 @@ Each problem is pushed once when it appears and once more when it clears:
 * ``no_clips``: no new clip on the drive for ``health.no_clips_hours`` (Sync Module
   offline, camera batteries, drive not written);
 * ``watchdog``: the watchdog timer has been inactive for an hour;
+* ``pi_*``: the Raspberry Pi itself (``pihealth.py``): under-voltage, heat, memory,
+  read-only or failing disks, SD card full; the snapshot is kept in ``pi_status``;
 * ``backup``: no Drive backup succeeded for ``backup.alert_after_days`` (only with a
   ``backup:`` section).
 
@@ -26,6 +28,7 @@ from datetime import datetime, timedelta
 
 from blink_describer.config import AppConfig
 from blink_describer.notifiers.base import Notification, Notifier, NotifyError
+from blink_describer.pihealth import PI_TITLES, StatusReader, pi_problems
 from blink_describer.storage import Database, from_iso, to_iso
 
 logger = logging.getLogger(__name__)
@@ -33,6 +36,7 @@ logger = logging.getLogger(__name__)
 PROBLEMS_KEY = "health_problems"
 INGEST_OK_KEY = "ingest_ok_at"
 BACKUP_OK_KEY = "backup_ok_at"  # written by blink_describer.backup
+PI_STATUS_KEY = "pi_status"
 CHECK_EVERY = timedelta(minutes=5)
 INGEST_STALE = timedelta(minutes=10)
 WATCHDOG_GRACE = timedelta(hours=1)
@@ -61,6 +65,7 @@ class HealthMonitor:
         now: Callable[[], datetime],
         is_active: Callable[[str], bool] = unit_active,
         started_at: datetime | None = None,
+        pi_status: StatusReader | None = None,
     ) -> None:
         self._config = config
         self._db = db
@@ -69,6 +74,7 @@ class HealthMonitor:
         self._is_active = is_active
         self._started = started_at or now()
         self._last_check: datetime | None = None
+        self._pi_status = pi_status if config.health.pi_checks else None
 
     # --- detection -------------------------------------------------------------------
 
@@ -109,6 +115,16 @@ class HealthMonitor:
                 "fermo. Riattivalo con: sudo systemctl start blink-watchdog.timer",
                 WATCHDOG_GRACE,
             )
+        if self._pi_status is not None:
+            try:
+                status = self._pi_status()
+            except Exception:  # a broken reading must not stop the other checks
+                logger.exception("reading the Pi status failed")
+            else:
+                data = {**status.to_dict(), "at": to_iso(now)}
+                self._db.set_setting(PI_STATUS_KEY, json.dumps(data))
+                found.update(pi_problems(status, cfg))
+
         backup = self._config.backup
         if backup is not None:
             ok_raw = self._db.get_setting(BACKUP_OK_KEY)
@@ -183,6 +199,7 @@ _TITLES = {
     "no_clips": "nessuna clip nuova",
     "watchdog": "watchdog fermo",
     "backup": "backup fermo",
+    **PI_TITLES,
 }
 
 

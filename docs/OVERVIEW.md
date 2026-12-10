@@ -234,7 +234,8 @@ blink-video-descriptions/
 | `notifiers/` | how notifications leave: `base.py` (common format), `webpush.py` (to the phones) |
 | `billing.py` | estimated Gemini credit and its alerts |
 | `disk.py` | SSD and drive space, with alerts |
-| `health.py` | alerts for silent failures (AI failing, drive not read, no clips, watchdog off, backup stopped) |
+| `health.py` | alerts for silent failures (AI failing, drive not read, no clips, watchdog off, backup stopped, Pi problems) |
+| `pihealth.py` | the Raspberry Pi itself: power, temperature, memory, SD card, disk errors in the kernel log |
 | `digest.py` | the 21:30 summary |
 | `nlsearch.py` | "✨ Chiedi": question to filters, free day-by-day summary, written answer (Flash-Lite) |
 | `evaluation.py` | scores models against labels (Phase 0a; also reads the ratings CSV) |

@@ -1011,3 +1011,30 @@ def test_diagnostics_shows_last_backup(tmp_path: Path, monkeypatch: pytest.Monke
     assert "Backup cifrato su Google Drive" in page and "clip degli ultimi 30 giorni" in page
     assert "riuscito (14 file, database 3.2 MB, 42 s)" in page
     assert "non trovati: /etc/cloudflared" in page
+
+
+def test_diagnostics_shows_raspberry_pi(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import json
+
+    monkeypatch.setenv("WEB_PASSWORD_HASH", _HASH)
+    monkeypatch.setenv("WEB_SESSION_SECRET", "s" * 48)
+    monkeypatch.setenv("WEB_VAPID_PRIVATE_KEY", PRIVATE)
+    config = _config(tmp_path)
+    db = Database(config.paths.db_path)
+    db.set_setting(
+        "pi_status",
+        json.dumps({"at": NOW.isoformat(), "temp_c": 54.2, "throttled": 0x50000,
+                    "mem_available_percent": 71.0, "swap_used_mb": 0, "load_15m": 0.42,
+                    "cpus": 4, "uptime_days": 1.5, "root_used_percent": 31.0,
+                    "root_free_gb": 19.6, "read_only": [], "under_voltage_24h": 0,
+                    "usb_storage": ["Portable SSD T7: 480M"], "storage_errors_24h": 0,
+                    "usb_resets_24h": 1, "last_storage_error": ""}),
+    )  # fmt: skip
+    db.close()
+    with TestClient(create_app(config, now=lambda: NOW), base_url="https://blink.test") as c:
+        _login(c)
+        page = c.get("/diagnostica").text
+    assert "<h2>Raspberry Pi</h2>" in page and "54 °C" in page
+    assert "⚠️ sottotensione dal riavvio, rallentato dal riavvio" in page
+    assert "Portable SSD T7: 480M (USB 2)" in page and "ricollegato 1 volta" in page
+    assert "0.42 su 4 core" in page and "19.6 GB liberi" in page

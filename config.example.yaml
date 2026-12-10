@@ -212,6 +212,13 @@ digest:
 health:
   ai_failing_min: 30
   no_clips_hours: 24
+  # The Raspberry Pi itself, every 5 minutes (Diagnostica > Raspberry Pi): under-voltage,
+  # heat, memory, SD card space, disks read-only or with errors in the kernel log.
+  pi_checks: true
+  pi_temp_c: 75              # for 10 minutes (the Pi 4 slows down at 80-85 °C)
+  pi_mem_free_percent: 10    # for 15 minutes
+  pi_root_percent: 90        # SD card
+  pi_usb_resets_24h: 3       # SSD disconnections in a day
 
 # Space alerts and the weekly cleanup of the Sync Module's drive (the SSD archive is
 # never deleted).

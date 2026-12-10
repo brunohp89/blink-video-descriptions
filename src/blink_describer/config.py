@@ -238,6 +238,12 @@ class HealthConfig(_StrictModel):
     # 5 minutes, or its /fail address with the problems; when the pings stop (Pi off,
     # no internet) the service alerts by email/Telegram. Unset: no heartbeat.
     heartbeat_url_env: str = "HEALTHCHECK_URL"
+    # The Raspberry Pi itself (pihealth.py): power, heat, memory, SD card, disk errors.
+    pi_checks: bool = True
+    pi_temp_c: float = Field(default=75.0, ge=50, le=90)  # for 10 min (throttles at 80-85)
+    pi_mem_free_percent: float = Field(default=10.0, ge=1, le=50)  # for 15 min
+    pi_root_percent: float = Field(default=90.0, ge=50, le=99)  # SD card usage
+    pi_usb_resets_24h: int = Field(default=3, ge=1)  # SSD reconnections in 24 h
 
 
 DEFAULT_BACKUP_FILES = [

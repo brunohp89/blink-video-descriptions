@@ -27,6 +27,7 @@ from blink_describer.disk import DiskMonitor
 from blink_describer.health import HealthMonitor
 from blink_describer.media import Keyframe, MediaError, extract_keyframes, make_thumbnail
 from blink_describer.notifiers.base import Notification, Notifier, NotifyError
+from blink_describer.pihealth import StatusReader
 from blink_describer.presence import presence_at
 from blink_describer.rules.policy import decide_for_description
 from blink_describer.rules.throttle import ClipThrottle, ThrottleDecision
@@ -48,6 +49,7 @@ class Worker:
         notifiers: Sequence[Notifier] = (),
         throttle: ClipThrottle | None = None,
         now: Callable[[], datetime] = utc_now,
+        pi_status: StatusReader | None = None,
     ) -> None:
         self._config = config
         self._db = db
@@ -58,7 +60,7 @@ class Worker:
         self._balance = BalanceMonitor(config, db, self._notifiers)
         self._disk = DiskMonitor(config, db, self._notifiers)
         self._digest = DigestSender(config, db, self._notifiers, now)
-        self._health = HealthMonitor(config, db, self._notifiers, now)
+        self._health = HealthMonitor(config, db, self._notifiers, now, pi_status=pi_status)
         # Throttle decisions per clip, so a retried job does not count twice.
         self._decisions: dict[int, ThrottleDecision] = {}
 

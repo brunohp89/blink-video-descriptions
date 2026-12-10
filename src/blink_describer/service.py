@@ -26,6 +26,7 @@ from blink_describer.describers.factory import build_chain
 from blink_describer.ingest.service import IngestService
 from blink_describer.notifiers.base import Notifier, NotifyError
 from blink_describer.notifiers.webpush import WebPushNotifier
+from blink_describer.pihealth import system_reader
 from blink_describer.processor.worker import Worker
 from blink_describer.storage import Database
 
@@ -101,7 +102,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         if not notifiers:
             logger.warning("no notifier configured: descriptions only, no push")
         threads.append(
-            _thread("worker", lambda: Worker(config, Database(db_path), chain, notifiers).run(stop))
+            _thread(
+                "worker",
+                lambda: Worker(
+                    config,
+                    Database(db_path),
+                    chain,
+                    notifiers,
+                    pi_status=system_reader(config.paths.data_dir),
+                ).run(stop),
+            )
         )
     presence = config.presence
     if presence is not None and presence.mode != "off":

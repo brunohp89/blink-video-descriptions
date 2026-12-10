@@ -181,6 +181,26 @@
     {% endif %}
   </section>
 
+  <section class="panel" id="raspberry">
+    <h2>Raspberry Pi</h2>
+    {% if pi %}
+    <dl class="details flush">
+      <dt>Temperatura</dt><dd>{% if pi.temp_c is not none %}{{ "%.0f"|format(pi.temp_c) }} °C{% if pi.temp_c >= 75 %} ⚠️{% endif %}{% else %}n/d{% endif %}</dd>
+      <dt>Alimentazione</dt><dd>{% if pi.throttled is none %}n/d{% elif pi.flags %}⚠️ {{ pi.flags|join(", ") }}{% else %}ok{% endif %}{% if pi.under_voltage_24h %} · {{ pi.under_voltage_24h }} cali in 24 h{% endif %}</dd>
+      <dt>Memoria libera</dt><dd>{% if pi.mem_available_percent is not none %}{{ "%.0f"|format(pi.mem_available_percent) }}%{% if pi.swap_used_mb %} · swap {{ pi.swap_used_mb }} MB{% endif %}{% else %}n/d{% endif %}</dd>
+      <dt>Carico (15 min)</dt><dd>{% if pi.load_15m is not none %}{{ "%.2f"|format(pi.load_15m) }} su {{ pi.cpus }} core{% else %}n/d{% endif %}</dd>
+      <dt>Acceso da</dt><dd>{% if pi.uptime_days is not none %}{{ pi.uptime_days }} giorni{% else %}n/d{% endif %}</dd>
+      <dt>Scheda SD</dt><dd>{% if pi.root_used_percent is not none %}{{ "%.0f"|format(pi.root_used_percent) }}% usata · {{ pi.root_free_gb }} GB liberi{% else %}n/d{% endif %}{% if pi.read_only %} · ⚠️ sola lettura: {{ pi.read_only|join(", ") }}{% endif %}</dd>
+      <dt>SSD (USB)</dt><dd>{% for d in pi.usb_storage %}{{ d }}{% if d.endswith(": 480M") %} (USB 2){% endif %}{% if not loop.last %}, {% endif %}{% else %}n/d{% endfor %}</dd>
+      <dt>Errori disco 24 h</dt><dd>{{ pi.storage_errors_24h }}{% if pi.usb_resets_24h %} · SSD ricollegato {{ pi.usb_resets_24h }} {{ "volta" if pi.usb_resets_24h == 1 else "volte" }}{% endif %}</dd>
+    </dl>
+    {% if pi.last_storage_error %}<p class="muted small">Ultimo errore: {{ pi.last_storage_error }}</p>{% endif %}
+    <p class="muted small">Aggiornato alle {{ pi.local.strftime("%H:%M") }}, ogni 5 minuti.</p>
+    {% else %}
+    <p class="muted">Dati non ancora disponibili.</p>
+    {% endif %}
+  </section>
+
   <section class="panel">
     <h2>Stato</h2>
     <dl class="details flush">

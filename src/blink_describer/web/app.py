@@ -48,6 +48,7 @@ from blink_describer.nlsearch import (
 )
 from blink_describer.notifiers.base import Notification, NotifyError
 from blink_describer.notifiers.webpush import WebPushNotifier, public_key_from_private
+from blink_describer.pihealth import throttled_labels
 from blink_describer.presence import PresenceIndex, presence_at, stays
 from blink_describer.rules.policy import decide, in_time_window
 from blink_describer.storage import (
@@ -770,6 +771,7 @@ def create_app(
             image = image_usage(db)
             cleanup_raw = db.get_setting("cleanup_last")
             backup_raw = db.get_setting("backup_last")
+            pi_raw = db.get_setting("pi_status")
         rows = [
             (model_label(u.provider, u.model) or "Non analizzate (pausa o clip ravvicinate)", u)
             for u in usage
@@ -803,6 +805,7 @@ def create_app(
                 "cleanup": cleanup_view(cleanup_raw),
                 "backup": cleanup_view(backup_raw) if config.backup else None,
                 "backup_on": config.backup is not None,
+                "pi": pi_view(pi_raw),
                 "backup_cfg_clip_days": config.backup.clip_days if config.backup else 0,
                 "keep_days": config.storage.keep_days,
                 "digest_at": config.digest.at.strftime("%H:%M")
@@ -854,6 +857,15 @@ def create_app(
             data["local"] = datetime.fromisoformat(str(data["at"])).astimezone(tz)
         except (ValueError, KeyError):
             return None
+        return data
+
+    def pi_view(raw: str | None) -> dict[str, object] | None:
+        """The last Raspberry Pi snapshot (written by the health monitor every 5 min)."""
+        data = cleanup_view(raw)
+        if data is None:
+            return None
+        flags = data.get("throttled")
+        data["flags"] = throttled_labels(flags if isinstance(flags, int) else None)
         return data
 
     def ai_quota_left(db: Database) -> bool:

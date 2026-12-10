@@ -133,12 +133,21 @@ for `evaluation.load_labels` and future prompt or model comparisons.
 | drive not read for 10 min | "Problema: chiavetta non letta" |
 | no new clip for 24 h (Sync Module, camera batteries) | "Problema: nessuna clip nuova" |
 | watchdog timer off for 1 h | "Problema: watchdog fermo" |
+| under-voltage now or in the last 24 h (kernel log) | "Problema: alimentazione del Pi" |
+| Pi at 75 °C or throttled for 10 min | "Problema: Pi troppo caldo" |
+| less than 10% memory free for 15 min | "Problema: memoria del Pi" |
+| `/` or the SSD remounted read-only | "Problema: disco in sola lettura" |
+| disk I/O errors (SD or SSD) in 24 h, or the SSD reconnected 3+ times | "Problema: errori del disco" |
+| SD card 90% full | "Problema: scheda SD piena" |
 | no Google Drive backup for 3 days (token expired, Drive full, no internet) | "Problema: backup fermo" |
 | Gemini credit low or exhausted, SSD/drive almost full, cleanup failed | dedicated pushes |
 | **Pi off, frozen or without internet** | healthchecks.io (email/Telegram): the watchdog pings it every 5 min, or its `/fail` address with the problems above; no ping within the grace time = alert |
 
 The evening digest ends with "✅ Sistema OK" or the list of what needs a look,
-including the outages of the day.
+including the outages of the day. Diagnostica > **Raspberry Pi** shows the last
+reading (every 5 minutes): temperature, power flags, memory, load, uptime, SD card
+space, the SSD's USB speed (480M = USB 2, 5000M = USB 3) and the disk errors of the
+day. Thresholds in `health:` (`pi_*`); `pi_checks: false` turns them off.
 
 healthchecks.io setup: create a check with period 5 minutes and grace 10 minutes, add
 an email or Telegram integration, then put its ping URL in `/opt/blink-describer/.env`
