@@ -105,7 +105,7 @@ neutralises spreadsheet formulas. Apply on an existing install:
 
 ```bash
 cd /opt/blink-describer && git pull
-sudo blinkctl stop && sudo umount /mnt/ssd 2>/dev/null; sudo systemctl start mnt-ssd.mount
+sudo blinkctl stop
 sudo bash deploy/harden.sh
 sudo cp deploy/systemd/*.service deploy/systemd/*.timer /etc/systemd/system/
 sudo systemctl daemon-reload && sudo blinkctl start
