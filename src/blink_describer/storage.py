@@ -691,6 +691,25 @@ class Database:
         sql += " ORDER BY c.recorded_at_utc DESC, f.id DESC"
         return [self._feedback(r) for r in self._conn.execute(sql, params)]
 
+    def failing_describe_error(self, created_before: datetime) -> str | None:
+        """Last error of a describe job queued before ``created_before`` that is still
+        failing (pending with an error, or dead); None if there is none."""
+        row = self._conn.execute(
+            "SELECT last_error FROM jobs WHERE kind IN ('describe', 'describe_now')"
+            " AND status IN ('pending', 'dead') AND last_error IS NOT NULL"
+            " AND created_at <= ? ORDER BY updated_at DESC LIMIT 1",
+            (to_iso(created_before),),
+        ).fetchone()
+        return None if row is None else str(row["last_error"])
+
+    def descriptions_since(self, start_utc: datetime) -> int:
+        """Clips that got a real description (with a summary) since ``start_utc``."""
+        row = self._conn.execute(
+            "SELECT COUNT(*) AS n FROM descriptions WHERE summary IS NOT NULL AND created_at >= ?",
+            (to_iso(start_utc),),
+        ).fetchone()
+        return int(row["n"])
+
     def was_notified(self, clip_id: int) -> bool:
         row = self._conn.execute(
             "SELECT 1 FROM notifications WHERE clip_id = ? LIMIT 1", (clip_id,)

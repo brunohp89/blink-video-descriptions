@@ -205,6 +205,12 @@ digest:
   enabled: true
   at: "21:30"
 
+# Alerts for silent failures (AI failing, drive not read, no new clips, watchdog off) and
+# the external heartbeat (HEALTHCHECK_URL in .env).
+health:
+  ai_failing_min: 30
+  no_clips_hours: 24
+
 # Space alerts and the weekly cleanup of the Sync Module's drive (the SSD archive is
 # never deleted).
 storage:

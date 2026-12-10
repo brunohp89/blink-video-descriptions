@@ -226,6 +226,17 @@ class SearchConfig(_StrictModel):
     daily_limit: int = Field(default=50, ge=0)  # AI questions per day; then keyword search
 
 
+class HealthConfig(_StrictModel):
+    """Alerts for failures that would otherwise be silent, and the external heartbeat."""
+
+    ai_failing_min: int = Field(default=30, ge=5)
+    no_clips_hours: int = Field(default=24, ge=1)
+    # healthchecks.io (or compatible) ping URL, from .env: the watchdog pings it every
+    # 5 minutes, or its /fail address with the problems; when the pings stop (Pi off,
+    # no internet) the service alerts by email/Telegram. Unset: no heartbeat.
+    heartbeat_url_env: str = "HEALTHCHECK_URL"
+
+
 class DigestConfig(_StrictModel):
     """Evening push with the day in numbers (no model call, free)."""
 
@@ -331,6 +342,7 @@ class AppConfig(_StrictModel):
     worker: WorkerConfig = Field(default_factory=WorkerConfig)
     storage: StorageConfig = Field(default_factory=StorageConfig)
     digest: DigestConfig = Field(default_factory=DigestConfig)
+    health: HealthConfig = Field(default_factory=HealthConfig)
     search: SearchConfig | None = None
     ntfy: NtfyConfig | None = None
     web: WebConfig | None = None

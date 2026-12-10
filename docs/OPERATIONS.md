@@ -91,6 +91,26 @@ share of correct descriptions per model and the latest wrong ones, and
 (`clip` relative to the archive, plus verdict, model, model summary and note), ready
 for `evaluation.load_labels` and future prompt or model comparisons.
 
+## What alerts you
+
+| Problem | Alert |
+|---|---|
+| gadget, pipeline or web app stopped (also SSD dropout) | "Sistema fermo" after ~30 s, then "Sistema ripristinato" (watchdog) |
+| AI descriptions failing for 30 min (key revoked, model retired, quota) | "Problema: analisi AI ferma", then "Risolto" |
+| drive not read for 10 min | "Problema: chiavetta non letta" |
+| no new clip for 24 h (Sync Module, camera batteries) | "Problema: nessuna clip nuova" |
+| watchdog timer off for 1 h | "Problema: watchdog fermo" |
+| Gemini credit low or exhausted, SSD/drive almost full, cleanup failed | dedicated pushes |
+| **Pi off, frozen or without internet** | healthchecks.io (email/Telegram): the watchdog pings it every 5 min, or its `/fail` address with the problems above; no ping within the grace time = alert |
+
+The evening digest ends with "✅ Sistema OK" or the list of what needs a look,
+including the outages of the day.
+
+healthchecks.io setup: create a check with period 5 minutes and grace 10 minutes, add
+an email or Telegram integration, then put its ping URL in `/opt/blink-describer/.env`
+as `HEALTHCHECK_URL=https://hc-ping.com/...` (no restart needed: the watchdog reads it
+at every run).
+
 ## Security hardening (2026-12-10)
 
 From a white-box review (no high-risk finding): the web app may write only the

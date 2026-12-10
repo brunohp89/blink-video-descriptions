@@ -31,6 +31,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+import urllib.request
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -48,6 +49,8 @@ logger = logging.getLogger("blink_describer.watchdog")
 UNITS = ("blink-gadget.service", "blink-describer.service", "blink-web.service")
 DEFAULT_STATE = Path("/var/lib/blink-watchdog/state.json")
 REFRESH_EVERY = timedelta(minutes=10)  # copy of the push subscriptions
+HEARTBEAT_EVERY = timedelta(minutes=5)
+HEARTBEAT_ENV = "HEALTHCHECK_URL"
 
 
 @dataclass(frozen=True)
@@ -124,6 +127,7 @@ class WatchdogState:
     down_alerted: bool = False
     subscriptions: list[dict[str, str]] = field(default_factory=list)
     refreshed_at: str | None = None  # last copy of the subscriptions
+    last_ping: str | None = None  # last heartbeat to healthchecks.io
 
     @classmethod
     def load(cls, path: Path) -> WatchdogState:
@@ -222,6 +226,7 @@ class Watchdog:
             if down:
                 if not state.down_alerted and self._send(state, self._down_message(state)):
                     state.down_alerted = True
+                self._heartbeat(state, now, [self._down_message(state).message])
                 state.save(self._state_path)
                 return "down"
             logger.info("all services running again")
@@ -231,15 +236,76 @@ class Watchdog:
             state.subscriptions = [asdict(s) for s in fresh]
             state.refreshed_at = to_iso(now)
         if state.outage_start is None:
+            self._heartbeat(state, now, self._problems())
             state.save(self._state_path)
             return "ok"
+        if state.recovered_at is None:
+            self._count_outage(now)
         state.recovered_at = state.recovered_at or to_iso(now)
         if self._send(state, self._restored_message(state)):
             state = WatchdogState(
-                subscriptions=state.subscriptions, refreshed_at=state.refreshed_at
+                subscriptions=state.subscriptions,
+                refreshed_at=state.refreshed_at,
+                last_ping=state.last_ping,
             )
+        self._heartbeat(state, now, self._problems())
         state.save(self._state_path)
         return "restored"
+
+    # --- heartbeat (healthchecks.io) and daily counters ------------------------------
+
+    def _problems(self) -> list[str]:
+        """Problems found by the pipeline's health check (read-only, never creates the DB)."""
+        db_path = self._config.paths.db_path
+        if not db_path.is_file():
+            return []
+        try:
+            conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=10)
+            try:
+                row = conn.execute(
+                    "SELECT value FROM settings WHERE key = 'health_problems'"
+                ).fetchone()
+            finally:
+                conn.close()
+            data = json.loads(row[0]) if row else {}
+        except (sqlite3.Error, ValueError):
+            return []
+        return [str(v.get("text", k)) for k, v in data.items() if isinstance(v, dict)]
+
+    def _heartbeat(self, state: WatchdogState, now: datetime, problems: Sequence[str]) -> None:
+        """Ping every 5 minutes; the /fail address (with the reason) while something is
+        wrong. When pings stop altogether, healthchecks.io alerts by itself."""
+        url = os.environ.get(self._config.health.heartbeat_url_env, "").strip()
+        if not url:
+            return
+        if state.last_ping and now - from_iso(state.last_ping) < HEARTBEAT_EVERY:
+            return
+        state.last_ping = to_iso(now)  # also on failure: retry in 5 minutes, not every 15 s
+        target = url.rstrip("/") + ("/fail" if problems else "")
+        body = ("\n".join(problems) if problems else "OK").encode()
+        try:
+            request = urllib.request.Request(target, data=body, method="POST")
+            with urllib.request.urlopen(request, timeout=10) as response:
+                response.read()
+        except OSError as exc:
+            logger.warning("heartbeat failed: %s", exc)
+
+    def _count_outage(self, now: datetime) -> None:
+        """Count today's outages for the evening digest."""
+        key = f"outages:{now.astimezone(self._config.tz).date().isoformat()}"
+        try:
+            conn = sqlite3.connect(self._config.paths.db_path, timeout=10)
+            try:
+                conn.execute(
+                    "INSERT INTO settings (key, value) VALUES (?, '1') ON CONFLICT (key)"
+                    " DO UPDATE SET value = CAST(value AS INTEGER) + 1",
+                    (key,),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+        except sqlite3.Error as exc:
+            logger.warning("could not count the outage: %s", exc)
 
     def _start_and_wait(self) -> list[UnitStatus]:
         """Start the units and poll for up to ``settle_s``; returns those still down."""
@@ -321,16 +387,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--state", type=Path, default=DEFAULT_STATE)
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    from dotenv import load_dotenv
+
+    if args.env_file.is_file() and os.access(args.env_file, os.R_OK):
+        load_dotenv(args.env_file)
     systemd = Systemctl()
     if nothing_to_do(systemd, args.state, datetime.now(UTC)):
         return 0
 
-    from dotenv import load_dotenv
-
     from blink_describer.config import ConfigError, load_config
 
-    if args.env_file.is_file() and os.access(args.env_file, os.R_OK):
-        load_dotenv(args.env_file)
     try:
         config = load_config(args.config)
     except ConfigError as exc:
@@ -347,6 +413,10 @@ def nothing_to_do(systemd: Systemd, state_path: Path, now: datetime) -> bool:
         return False
     if now - from_iso(state.refreshed_at) > REFRESH_EVERY:
         return False
+    if os.environ.get(HEARTBEAT_ENV) and (
+        state.last_ping is None or now - from_iso(state.last_ping) >= HEARTBEAT_EVERY
+    ):
+        return False  # heartbeat due
     return not any(systemd.status(unit).down for unit in UNITS)
 
 

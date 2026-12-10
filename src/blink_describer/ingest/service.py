@@ -92,13 +92,19 @@ class IngestService:
         self._mount: MountFactory = mount or (lambda: mounted_read_only(config.paths.image))
         self._lock = lock or (lambda: image_lock(config.paths.image))
         self._now = now
+        self._last_ok: datetime | None = None
 
     def scan_once(self) -> ScanResult:
         with self._lock() as held:
             if not held:  # the weekly cleanup has the image: skip this scan
                 logger.info("image busy (cleanup running): scan skipped")
                 return ScanResult(seen=0, archived=0, queued=0)
-            return self._scan()
+            result = self._scan()
+        now = self._now()
+        if self._last_ok is None or now - self._last_ok >= timedelta(minutes=1):
+            self._db.set_setting("ingest_ok_at", now.isoformat())  # read by the health check
+            self._last_ok = now
+        return result
 
     def _scan(self) -> ScanResult:
         archived = queued = 0

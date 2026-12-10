@@ -24,6 +24,7 @@ from blink_describer.describers.chain import DescriberChain
 from blink_describer.describers.prompt import ClipContext
 from blink_describer.digest import DigestSender
 from blink_describer.disk import DiskMonitor
+from blink_describer.health import HealthMonitor
 from blink_describer.media import Keyframe, MediaError, extract_keyframes, make_thumbnail
 from blink_describer.notifiers.base import Notification, Notifier, NotifyError
 from blink_describer.presence import presence_at
@@ -69,6 +70,7 @@ class Worker:
         self._balance = BalanceMonitor(config, db, self._notifiers)
         self._disk = DiskMonitor(config, db, self._notifiers)
         self._digest = DigestSender(config, db, self._notifiers, now)
+        self._health = HealthMonitor(config, db, self._notifiers, now)
         # Throttle decisions per clip, so a retried job does not count twice.
         self._decisions: dict[int, ThrottleDecision] = {}
 
@@ -79,6 +81,7 @@ class Worker:
         try:
             self._disk.check(self._now())  # every 10 minutes at most
             self._digest.check()  # once a day, in the evening
+            self._health.check()  # every 5 minutes: silent failures
         except Exception:
             logger.exception("disk or digest check failed")
         job = self._db.claim_job(self._now())

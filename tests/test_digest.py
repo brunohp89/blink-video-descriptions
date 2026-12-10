@@ -69,10 +69,24 @@ def test_digest_once_in_the_evening(tmp_path: Path) -> None:
     assert digest.title == "Riepilogo di oggi (09/12)"
     assert digest.message == (
         "4 clip, 2 notificate. Persone fuori in 1, pacchi 1. "
-        "Animali: 2 scoiattoli, 1 volpe. Non analizzate: 1. Spesa AI $0.03."
+        "Animali: 2 scoiattoli, 1 volpe. Non analizzate: 1. Spesa AI $0.03. ✅ Sistema OK."
     )
     assert digest.click_url == "https://blink.test/?day=2026-12-09" and digest.tag == "digest"
 
     clock[0] += timedelta(days=1)  # next evening, no clips
     assert sender.check()
-    assert notifier.sent[-1].message == "Giornata tranquilla: nessuna clip registrata."
+    assert notifier.sent[-1].message.startswith("Giornata tranquilla: nessuna clip registrata.")
+
+
+def test_digest_status_lists_outages_and_problems(tmp_path: Path) -> None:
+    import json
+
+    from blink_describer.digest import status_line
+
+    db = Database(tmp_path / "db.sqlite")
+    assert status_line(db, "2026-12-09") == "✅ Sistema OK."
+    db.set_setting("outages:2026-12-09", "2")
+    db.set_setting("health_problems", json.dumps({"no_clips": {"text": "Nessuna clip nuova"}}))
+    assert status_line(db, "2026-12-09") == (
+        "⚠️ Da controllare: 2 interruzioni (ripristinate); Nessuna clip nuova"
+    )

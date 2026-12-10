@@ -74,6 +74,17 @@ def digest_message(db: Database, start: datetime, end: datetime) -> str:
     return " ".join(parts)
 
 
+def status_line(db: Database, day: str) -> str:
+    """Last line of the digest: everything fine, or what needs a look."""
+    from blink_describer.health import current_problems
+
+    issues = list(current_problems(db).values())
+    outages = int(db.get_setting(f"outages:{day}") or 0)
+    if outages:
+        issues.insert(0, f"{outages} interruzion{'e' if outages == 1 else 'i'} (ripristinate)")
+    return "✅ Sistema OK." if not issues else "⚠️ Da controllare: " + "; ".join(issues)
+
+
 class DigestSender:
     def __init__(
         self,
@@ -100,7 +111,9 @@ class DigestSender:
         web = self._config.web
         notification = Notification(
             title=f"Riepilogo di oggi ({local:%d/%m})",
-            message=digest_message(self._db, start, min(end, self._now())),
+            message=digest_message(self._db, start, min(end, self._now()))
+            + " "
+            + status_line(self._db, local.date().isoformat()),
             priority=2,
             tags=("clipboard",),
             tag="digest",
