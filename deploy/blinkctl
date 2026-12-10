@@ -45,8 +45,9 @@ case "${1:-status}" in
   backup)
     need_root backup
     echo "Backup running (the first one can take a while with the clips)..."
+    since="$(date '+%Y-%m-%d %H:%M:%S')"
     systemctl start blink-backup.service || true
-    journalctl -u blink-backup.service -n 15 --no-pager -o cat
+    journalctl -u blink-backup.service --since "$since" --no-pager -o cat
     ;;
   logs)
     exec journalctl -f -u blink-describer -u blink-web -u blink-watchdog -u blink-gadget
