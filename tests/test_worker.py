@@ -32,13 +32,23 @@ class FakeNotifier:
         self.sent.append(notification)
 
 
+_DATA: list[Path] = []
+
+
+@pytest.fixture(autouse=True)
+def _data_dir(tmp_path: Path) -> None:
+    """Each test's archive lives under its tmp_path (the worker refuses other paths)."""
+    _DATA[:] = [tmp_path / "data"]
+
+
 def _config(**updates: object) -> AppConfig:
     config = load_config(ROOT / "config.example.yaml")
-    return config.model_copy(update=updates)
+    paths = config.paths.model_copy(update={"data_dir": _DATA[0]})
+    return config.model_copy(update={"paths": paths, **updates})
 
 
 def _add_clip(db: Database, tmp_path: Path, clip: Path, recorded: datetime, n: int = 1) -> int:
-    target = tmp_path / "archive" / f"clip{n}.mp4"
+    target = tmp_path / "data" / "clips" / f"clip{n}.mp4"
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(clip, target)
     rel = f"blink/{n}.mp4"
@@ -321,3 +331,27 @@ def test_clips_of_one_event_share_a_notification(tmp_path: Path, synthetic_clip:
 
     later = process(4, 900)  # beyond the 3-minute window: a new event
     assert later.tag != first.tag and not later.silent and "clip" not in later.title.split("·")[-1]
+
+
+def test_paths_outside_the_archive_are_refused(tmp_path: Path, synthetic_clip: Path) -> None:
+    db = Database(tmp_path / "db.sqlite")
+    clip_id = _add_clip(db, tmp_path, synthetic_clip, RECORDED)
+    db._conn.execute("UPDATE clips SET archive_path = '/etc/passwd' WHERE id = ?", (clip_id,))
+    lite = FakeDescriber("lite", VALID_JSON)
+    worker = _worker(_config(), db, [lite], FakeNotifier(), RECORDED + timedelta(seconds=25))
+    assert worker.run_once()
+    assert not lite.calls and db.job_status(clip_id, "describe") == "pending"
+
+
+def test_archive_copy_never_follows_a_planted_symlink(tmp_path: Path) -> None:
+    from blink_describer.ingest.service import _copy_with_hash
+
+    source = tmp_path / "src.mp4"
+    source.write_bytes(b"video")
+    victim = tmp_path / "victim.txt"
+    victim.write_text("keep me")
+    target = tmp_path / "clips" / "a.mp4"
+    target.parent.mkdir()
+    (target.parent / "a.mp4.part").symlink_to(victim)
+    _copy_with_hash(source, target)
+    assert victim.read_text() == "keep me" and target.read_bytes() == b"video"

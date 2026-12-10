@@ -152,8 +152,16 @@ class Worker:
             media.keyframe_jpeg_quality,
         )
 
+    def _checked(self, clip: ClipRecord) -> ClipRecord:
+        """The database is shared with the web app: never use a path outside the archive."""
+        archive = self._config.paths.archive_dir.resolve()
+        for path in (clip.archive_path, clip.thumb_path):
+            if path is not None and not path.resolve().is_relative_to(archive):
+                raise RetryableError(f"clip {clip.id}: path outside the archive refused: {path}")
+        return clip
+
     def _describe(self, job: Job, forced: bool = False) -> None:
-        clip = self._db.get_clip(job.clip_id)
+        clip = self._checked(self._db.get_clip(job.clip_id))
         if clip.thumb_path is None:
             thumb = make_thumbnail(
                 clip.archive_path,
@@ -331,7 +339,7 @@ class Worker:
         return previous, count + 1, set(reasons) <= seen
 
     def _notify(self, job: Job) -> None:
-        clip = self._db.get_clip(job.clip_id)
+        clip = self._checked(self._db.get_clip(job.clip_id))
         notification = self.build_notification(clip)
         record = self._db.latest_description(clip.id)
         if notification is None or record is None:

@@ -12,3 +12,11 @@ ExecStart=/opt/blink-describer/.venv/bin/python -m blink_describer.cleanup --con
 ExecStopPost=/bin/systemctl start blink-gadget.service blink-watchdog.timer
 # Waiting for a quiet moment can take up to storage.max_wait_min (20 min by default).
 TimeoutStartSec=45min
+UMask=0027
+# Sandbox: root may only write on the SSD (and its private /tmp), so even a planted
+# symlink in the shared data folder cannot make it overwrite system files.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/mnt/ssd -/run/mount
+PrivateTmp=yes
+ProtectHome=read-only

@@ -21,7 +21,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, tzinfo
 from pathlib import Path
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlsplit
 
 from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
@@ -173,6 +173,21 @@ FEEDBACK_CSV_FIELDS = [
     "notes", "verdict", "camera", "recorded_at_local", "provider", "model", "model_summary",
     "chain_path", "feedback_at",
 ]  # fmt: skip
+
+
+MAX_PHONES = 10
+# Web Push services of Chrome/Android, Firefox, Safari and Edge: subscriptions pointing
+# anywhere else are refused (the Pi would otherwise POST to any https URL).
+PUSH_HOSTS = (
+    "fcm.googleapis.com", "push.services.mozilla.com", "push.apple.com",
+    "notify.windows.com",
+)  # fmt: skip
+
+
+def push_service_url(url: str) -> bool:
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower()
+    return parts.scheme == "https" and any(host == h or host.endswith("." + h) for h in PUSH_HOSTS)
 
 
 @dataclass(frozen=True)
@@ -386,6 +401,7 @@ def create_app(
     db_path = config.paths.db_path
     archive_dir = config.paths.archive_dir.resolve()
     limiter = LoginLimiter()
+    all_logins = LoginLimiter(max_failures=20, base_block_s=300.0)
     ask = interpreter if interpreter is not None else build_interpreter(config)
     templates = Jinja2Templates(directory=HERE / "templates")
     templates.env.globals.update(title=web.title, kinds=KINDS, asset_v=_asset_version())
@@ -438,9 +454,11 @@ def create_app(
         return RedirectResponse(f"/login?next={quote(target)}", status_code=303)
 
     def client_key(request: Request) -> str:
-        return request.headers.get("CF-Connecting-IP") or (
-            request.client.host if request.client else "unknown"
-        )
+        peer = request.client.host if request.client else "unknown"
+        # Only cloudflared (on this Pi) may tell us the real client address.
+        if peer in ("127.0.0.1", "::1"):
+            return request.headers.get("CF-Connecting-IP") or peer
+        return peer
 
     def local_today() -> date:
         return now().astimezone(tz).date()
@@ -495,7 +513,7 @@ def create_app(
     @app.post("/login", response_model=None)
     def login(request: Request, password: str = Form(...), next: str = Form("/")) -> Response:
         key = client_key(request)
-        wait = limiter.retry_after(key)
+        wait = max(limiter.retry_after(key), all_logins.retry_after("*"))
         if wait > 0:
             return templates.TemplateResponse(
                 request,
@@ -505,6 +523,7 @@ def create_app(
             )
         if not verify_password(password, password_hash):
             limiter.failure(key)
+            all_logins.failure("*")  # also slows down guesses spread over many addresses
             logger.warning("failed login from %s", key)
             return templates.TemplateResponse(
                 request,
@@ -579,6 +598,10 @@ def create_app(
     def search(request: Request, q: str = "", camera: str | None = None, ai: int = 0) -> Response:
         if not logged_in(request):
             return login_redirect(request)
+        # A paid call: never because another site linked here (browsers say where a
+        # navigation comes from; "none" is a typed URL or a bookmark).
+        if request.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
+            ai = 0
         query = " ".join(q.split())[:200]
         terms = keywords(query)
         limit = 100
@@ -587,7 +610,9 @@ def create_app(
         with database() as db:
             cameras = db.cameras()
             views: list[ClipView] = []
-            if ai and ask is not None and query:
+            if ai and ask is not None and query and not ai_quota_left(db):
+                ai_error = "Limite giornaliero di ricerche AI raggiunto: risultati per parole."
+            elif ai and ask is not None and query:
                 try:
                     answer = ask(query, local_today(), known_cameras(db))
                     db.add_extra_cost("search", answer.cost_usd, now())
@@ -767,6 +792,16 @@ def create_app(
             return None
         return data
 
+    def ai_quota_left(db: Database) -> bool:
+        """Count today's AI searches; False once the daily limit is reached."""
+        limit = config.search.daily_limit if config.search else 0
+        key = f"ai_searches:{local_today().isoformat()}"
+        used = int(db.get_setting(key) or 0)
+        if used >= limit:
+            return False
+        db.set_setting(key, str(used + 1))
+        return True
+
     def known_cameras(db: Database) -> list[str]:
         return sorted(set(config.cameras) | set(db.cameras()))
 
@@ -878,9 +913,12 @@ def create_app(
     def push_subscribe(request: Request, body: SubscriptionIn) -> dict[str, bool]:
         require_api(request)
         p256dh, auth = body.keys.get("p256dh"), body.keys.get("auth")
-        if not body.endpoint.startswith("https://") or not p256dh or not auth:
+        if not push_service_url(body.endpoint) or not p256dh or not auth:
             raise HTTPException(status_code=422, detail="invalid subscription")
         with database() as db:
+            known = db.push_prefs(body.endpoint) is not None
+            if not known and db.push_subscription_count() >= MAX_PHONES:
+                raise HTTPException(status_code=409, detail="too many subscribed phones")
             db.add_push_subscription(
                 PushSubscription(body.endpoint, p256dh, auth),
                 request.headers.get("User-Agent"),
@@ -931,6 +969,11 @@ def create_app(
             records = db.feedback_list()
         out = io.StringIO()
         writer = csv.DictWriter(out, fieldnames=FEEDBACK_CSV_FIELDS)
+        formula = ("=", "+", "-", "@", "\t", "\r")
+
+        def cell(value: str) -> str:  # opened in a spreadsheet: never run as a formula
+            return "'" + value if value.startswith(formula) else value
+
         writer.writeheader()
         for r in records:
             clip = r.archive_path
@@ -945,15 +988,15 @@ def create_app(
                     "vehicles": "yes" if r.facts.vehicles else "",
                     "package": "yes" if r.facts.package else "",
                     "unusual": "yes" if r.facts.unusual else "",
-                    "notes": r.note or "",
+                    "notes": cell(r.note or ""),
                     "verdict": "correct" if r.correct else "wrong",
                     "camera": r.camera or "",
                     "recorded_at_local": r.recorded_at_utc.astimezone(tz).isoformat()
                     if r.recorded_at_utc
                     else "",
                     "provider": r.provider or "",
-                    "model": r.model or "",
-                    "model_summary": r.summary or "",
+                    "model": cell(r.model or ""),
+                    "model_summary": cell(r.summary or ""),
                     "chain_path": r.chain_path or "",
                     "feedback_at": r.created_at.astimezone(tz).isoformat(),
                 }

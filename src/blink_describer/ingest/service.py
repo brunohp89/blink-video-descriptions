@@ -49,7 +49,9 @@ def _copy_with_hash(source: Path, target: Path) -> str:
     """Copy ``source`` to ``target`` (via a temp file), keep mtime, return SHA-256."""
     digest = hashlib.sha256()
     tmp = target.with_name(target.name + ".part")
-    with source.open("rb") as src, tmp.open("wb") as dst:
+    tmp.unlink(missing_ok=True)  # a stale part file, or a planted symlink: never follow it
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+    with source.open("rb") as src, os.fdopen(fd, "wb") as dst:
         while chunk := src.read(_CHUNK):
             digest.update(chunk)
             dst.write(chunk)

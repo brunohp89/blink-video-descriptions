@@ -168,6 +168,8 @@ def make_thumbnail(path: Path, out: Path, at_s: float, max_width: int = 640) -> 
     """Save one JPEG frame at ``at_s`` seconds, downscaled to ``max_width``."""
     ffmpeg = _require("ffmpeg")
     out.parent.mkdir(parents=True, exist_ok=True)
+    if out.is_symlink():  # never let ffmpeg -y write through a planted link
+        out.unlink()
     _run(
         [
             ffmpeg,

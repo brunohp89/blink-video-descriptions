@@ -91,6 +91,26 @@ share of correct descriptions per model and the latest wrong ones, and
 (`clip` relative to the archive, plus verdict, model, model summary and note), ready
 for `evaluation.load_labels` and future prompt or model comparisons.
 
+## Security hardening (2026-12-10)
+
+From a white-box review (no high-risk finding): the web app may write only the
+database, not the clip archive; root never follows a planted symlink, re-checks every
+path read from the shared database and, before the cleanup deletes a clip from the
+drive, checks that its archive copy really exists; the root services are sandboxed
+(write access only to /mnt/ssd); the web app gets `web.env` with only its own secrets;
+push subscriptions must point to a real push service (at most 10 phones); the AI
+search cannot be triggered from another site and has a daily limit
+(`search.daily_limit`, 50); failed logins are also limited globally; the feedback CSV
+neutralises spreadsheet formulas. Apply on an existing install:
+
+```bash
+cd /opt/blink-describer && git pull
+sudo blinkctl stop && sudo umount /mnt/ssd 2>/dev/null; sudo systemctl start mnt-ssd.mount
+sudo bash deploy/harden.sh
+sudo cp deploy/systemd/*.service deploy/systemd/*.timer /etc/systemd/system/
+sudo systemctl daemon-reload && sudo blinkctl start
+```
+
 ## Stop and start
 
 ```bash

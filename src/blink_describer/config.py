@@ -223,6 +223,7 @@ class SearchConfig(_StrictModel):
     # A Gemini describer whose model, API key and prices are reused (Flash-Lite: the
     # question alone is sent, a fraction of a cent each).
     describer: str = "gemini_flash_lite_video"
+    daily_limit: int = Field(default=50, ge=0)  # AI questions per day; then keyword search
 
 
 class DigestConfig(_StrictModel):

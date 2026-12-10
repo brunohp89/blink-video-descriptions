@@ -72,12 +72,15 @@ class Harness:
         seen = self.now - timedelta(days=age_days)
         self.db.ledger_observe(rel, 1000, path.stat().st_mtime, seen)
         if archived:
+            copy = self.config.paths.archive_dir / rel
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            copy.write_bytes(b"x" * 1000)
             self.db.add_clip(
                 camera="Deck",
                 recorded_at_utc=seen,
                 duration_s=4,
                 rel_path=rel,
-                archive_path=Path(f"/archive/{rel}"),
+                archive_path=copy,
                 size_bytes=1000,
                 sha256="x",
                 source="gadget",
@@ -184,3 +187,10 @@ def test_watchdog_restarted_even_if_gadget_fails(h: Harness) -> None:
     result = h.cleanup().run()
     assert result.status == "failed"
     assert h.systemd.calls[-1] == f"start {WATCHDOG}"
+
+
+def test_clip_without_a_real_archive_copy_is_kept(h: Harness) -> None:
+    old = h.add(40)
+    (h.config.paths.archive_dir / old).unlink()  # the DB says archived, the file is gone
+    result = h.cleanup().run()
+    assert result.status == "nothing" and result.kept == 1 and (h.volume / old).exists()

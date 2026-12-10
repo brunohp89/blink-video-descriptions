@@ -16,10 +16,18 @@ ExecStart=/opt/blink-describer/.venv/bin/python -m blink_describer --config /opt
 Restart=always
 RestartSec=10
 # Root is needed to mount the gadget image read-only. Files are created group 'blink'
-# and group-writable so the unprivileged web app can share the database.
+# and group-readable (archive: the web app reads it, cannot change it); the database
+# keeps its own group-writable mode, which SQLite copies to the -wal/-shm files.
 User=root
 Group=blink
-UMask=0002
+UMask=0027
+# Sandbox: root may only write on the SSD (and its private /tmp), so even a planted
+# symlink in the shared data folder cannot make it overwrite system files.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/mnt/ssd -/run/mount
+PrivateTmp=yes
+ProtectHome=read-only
 
 [Install]
 WantedBy=multi-user.target

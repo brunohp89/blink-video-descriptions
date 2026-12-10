@@ -84,6 +84,16 @@ def fsck_exfat(device: Path) -> tuple[bool, str]:
     return result.returncode == 0, lines[-1] if lines else ""
 
 
+def _copy_ok(copy: Path, size: int, archive_dir: Path) -> bool:
+    """The archive copy really exists, inside the archive, with the same size (the
+    database is shared with the web app, so its paths are not trusted blindly)."""
+    try:
+        resolved = copy.resolve()
+        return resolved.is_relative_to(archive_dir) and resolved.stat().st_size == size
+    except OSError:
+        return False
+
+
 def gadget_bound() -> bool:
     from blink_describer.gadget.configfs import status
 
@@ -138,6 +148,7 @@ class Cleanup:
         are kept because they are not."""
         cutoff = self._now() - timedelta(days=self._config.storage.keep_days)
         archived = self._db.archived_ledger()
+        archive_dir = self._config.paths.archive_dir.resolve()
         chosen: list[ImageClip] = []
         kept = 0
         for clip in list_clips(root):
@@ -145,7 +156,12 @@ class Cleanup:
             when = recorded or datetime.fromtimestamp(clip.mtime, UTC)
             if when >= cutoff:
                 continue
-            if archived.get(str(clip.rel_path)) == clip.size_bytes:
+            entry = archived.get(str(clip.rel_path))
+            if (
+                entry is not None
+                and entry[0] == clip.size_bytes
+                and _copy_ok(entry[1], clip.size_bytes, archive_dir)
+            ):
                 chosen.append(clip)
             else:
                 kept += 1

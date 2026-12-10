@@ -191,10 +191,15 @@ def test_push_api(client: TestClient, tmp_path: Path) -> None:
     assert client.get("/api/push/key").status_code == 403  # missing CSRF header
     headers = {"X-Requested-With": "fetch"}
     assert client.get("/api/push/key", headers=headers).json() == {"publicKey": PUBLIC}
-    sub = {"endpoint": "https://push.example/abc", "keys": {"p256dh": "k", "auth": "a"}}
+    sub = {
+        "endpoint": "https://fcm.googleapis.com/fcm/send/abc",
+        "keys": {"p256dh": "k", "auth": "a"},
+    }
     assert client.post("/api/push/subscription", json=sub, headers=headers).status_code == 200
     db = Database(tmp_path / "data" / "db.sqlite")
-    assert [s.endpoint for s in db.push_subscriptions()] == ["https://push.example/abc"]
+    assert [s.endpoint for s in db.push_subscriptions()] == [
+        "https://fcm.googleapis.com/fcm/send/abc"
+    ]
     bad = {"endpoint": "http://insecure", "keys": {"p256dh": "k", "auth": "a"}}
     assert client.post("/api/push/subscription", json=bad, headers=headers).status_code == 422
     assert (
@@ -633,16 +638,21 @@ def test_apply_filters_hours_flags_and_words(tmp_path: Path, synthetic_clip: Pat
 def test_digest_preference_per_phone(client: TestClient, tmp_path: Path) -> None:
     _login(client)
     headers = {"X-Requested-With": "fetch"}
-    for endpoint in ("https://push/bruno", "https://push/moglie"):
+    for endpoint in (
+        "https://fcm.googleapis.com/fcm/send/bruno",
+        "https://fcm.googleapis.com/fcm/send/moglie",
+    ):
         sub = {"endpoint": endpoint, "keys": {"p256dh": "k", "auth": "a"}}
         assert client.post("/api/push/subscription", json=sub, headers=headers).status_code == 200
     prefs = client.post(
-        "/api/push/prefs", json={"endpoint": "https://push/moglie"}, headers=headers
+        "/api/push/prefs",
+        json={"endpoint": "https://fcm.googleapis.com/fcm/send/moglie"},
+        headers=headers,
     )
     assert prefs.json() == {"digest": True}  # on by default
-    off = {"endpoint": "https://push/moglie", "digest": False}
+    off = {"endpoint": "https://fcm.googleapis.com/fcm/send/moglie", "digest": False}
     assert client.post("/api/push/prefs", json=off, headers=headers).json() == {"digest": False}
-    unknown = {"endpoint": "https://push/nobody"}
+    unknown = {"endpoint": "https://fcm.googleapis.com/fcm/send/nobody"}
     assert client.post("/api/push/prefs", json=unknown, headers=headers).status_code == 404
     assert client.post("/api/push/prefs", json=unknown).status_code == 403  # CSRF header
     assert 'id="phone-prefs" hidden' in client.get("/diagnostica").text
@@ -650,11 +660,18 @@ def test_digest_preference_per_phone(client: TestClient, tmp_path: Path) -> None
     db = Database(tmp_path / "data" / "db.sqlite")
     everyone = {s.endpoint for s in db.push_subscriptions()}
     digest = {s.endpoint for s in db.push_subscriptions("digest")}
-    assert everyone == {"https://push/bruno", "https://push/moglie"}
-    assert digest == {"https://push/bruno"}
-    sub = PushSubscription("https://push/moglie", "k2", "a2")  # phone re-subscribes
+    assert everyone == {
+        "https://fcm.googleapis.com/fcm/send/bruno",
+        "https://fcm.googleapis.com/fcm/send/moglie",
+    }
+    assert digest == {"https://fcm.googleapis.com/fcm/send/bruno"}
+    sub = PushSubscription(
+        "https://fcm.googleapis.com/fcm/send/moglie", "k2", "a2"
+    )  # phone re-subscribes
     db.add_push_subscription(sub, None, NOW)
-    assert db.push_prefs("https://push/moglie") == {"digest": False}  # choice kept
+    assert db.push_prefs("https://fcm.googleapis.com/fcm/send/moglie") == {
+        "digest": False
+    }  # choice kept
 
 
 def test_webpush_skips_phones_without_digest(
@@ -740,3 +757,54 @@ def test_ai_failure_falls_back_to_meaningful_keywords(
         _login(c)
         page = c.get("/cerca?q=Quando+c%27era+un+bambino%3F&ai=1").text
     assert "non è disponibile" in page and "Un bambino gioca sulla terrazza." in page
+
+
+def test_hardening_push_hosts_ai_origin_csv_and_global_login_limit(
+    tmp_path: Path, synthetic_clip: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import date
+
+    from blink_describer.config import SearchConfig
+    from blink_describer.nlsearch import Interpretation, SearchFilters
+    from blink_describer.web.app import push_service_url
+
+    assert push_service_url("https://fcm.googleapis.com/fcm/send/x")
+    assert push_service_url("https://updates.push.services.mozilla.com/wpush/v2/x")
+    assert not push_service_url("https://192.168.0.1/x")
+    assert not push_service_url("https://fcm.googleapis.com.evil.test/x")
+    assert not push_service_url("http://fcm.googleapis.com/x")
+
+    monkeypatch.setenv("WEB_PASSWORD_HASH", _HASH)
+    monkeypatch.setenv("WEB_SESSION_SECRET", "s" * 48)
+    monkeypatch.setenv("WEB_VAPID_PRIVATE_KEY", PRIVATE)
+    config = _config(tmp_path).model_copy(update={"search": SearchConfig(daily_limit=1)})
+    db = Database(config.paths.db_path)
+    dog = {"summary": "=HYPERLINK(\"http://x\")", "people_count": 0, "people_indoor_visible": 0,
+           "animals": ["dog"], "vehicles": [], "package": False, "unusual": False}  # fmt: skip
+    _add(db, config, synthetic_clip, NOW - timedelta(minutes=30), dog, 1)
+    db.close()
+    calls: list[str] = []
+
+    def fake(question: str, today: date, cameras: object) -> Interpretation:
+        calls.append(question)
+        return Interpretation(SearchFilters(animals=["dog"]), 0.0001)
+
+    with TestClient(create_app(config, now=lambda: NOW, interpreter=fake),
+                    base_url="https://blink.test") as c:  # fmt: skip
+        for _ in range(21):  # wrong passwords from many "addresses"
+            c.post("/login", data={"password": "nope"},
+                   headers={"CF-Connecting-IP": f"10.0.0.{_}"})  # fmt: skip
+        assert c.post("/login", data={"password": PASSWORD}).status_code == 429
+    with TestClient(create_app(config, now=lambda: NOW, interpreter=fake),
+                    base_url="https://blink.test") as c:  # fmt: skip
+        _login(c)
+        cross = c.get("/cerca?q=cane&ai=1", headers={"Sec-Fetch-Site": "cross-site"})
+        assert calls == [] and "Ho cercato" not in cross.text  # no paid call from other sites
+        c.get("/cerca?q=cane&ai=1", headers={"Sec-Fetch-Site": "same-origin"})
+        limited = c.get("/cerca?q=cane&ai=1").text
+        assert calls == ["cane"] and "Limite giornaliero" in limited
+        c.post(
+            "/api/clip/1/feedback", json={"correct": True}, headers={"X-Requested-With": "fetch"}
+        )
+        row = c.get("/feedback.csv").text.splitlines()[1]
+        assert "'=HYPERLINK" in row

@@ -8,6 +8,7 @@ All timestamps are ISO 8601 strings in UTC.
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import unicodedata
 from collections.abc import Sequence
@@ -300,6 +301,18 @@ class Database:
         self._conn.execute("PRAGMA foreign_keys=ON")
         self._conn.executescript(SCHEMA)
         self._migrate()
+        self._share_with_group(path)
+
+    @staticmethod
+    def _share_with_group(path: Path) -> None:
+        """Keep the database group-writable (the web app shares it) even when root creates
+        it with a strict umask; SQLite gives the -wal/-shm files the same mode."""
+        try:
+            stat = path.stat()
+            if stat.st_uid == os.geteuid() and stat.st_mode & 0o060 != 0o060:
+                path.chmod((stat.st_mode | 0o060) & 0o7777)
+        except OSError:
+            pass
 
     def _migrate(self) -> None:
         """Columns added after the first release (CREATE TABLE IF NOT EXISTS skips them)."""
@@ -349,12 +362,13 @@ class Database:
         )
         return LedgerEntry(rel_path, size, mtime, 1, None)
 
-    def archived_ledger(self) -> dict[str, int]:
-        """rel_path -> size of every gadget file already copied to the archive."""
+    def archived_ledger(self) -> dict[str, tuple[int, Path]]:
+        """rel_path -> (size, archive copy) of every gadget file copied to the archive."""
         rows = self._conn.execute(
-            "SELECT rel_path, size_bytes FROM ingest_ledger WHERE clip_id IS NOT NULL"
+            "SELECT l.rel_path, l.size_bytes, c.archive_path FROM ingest_ledger l"
+            " JOIN clips c ON c.id = l.clip_id"
         )
-        return {str(r["rel_path"]): int(r["size_bytes"]) for r in rows}
+        return {str(r["rel_path"]): (int(r["size_bytes"]), Path(r["archive_path"])) for r in rows}
 
     def last_seen_on_image(self) -> datetime | None:
         """When the most recent new file appeared on the gadget image."""

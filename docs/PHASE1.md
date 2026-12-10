@@ -58,6 +58,11 @@ Put those three `WEB_*` lines plus `GEMINI_API_KEY`, `LMSTUDIO_API_KEY` and
 sudo chown root:root /opt/blink-describer/.env && sudo chmod 600 /opt/blink-describer/.env
 ```
 
+The web app reads its own `web.env` with only the `WEB_*` lines and `GEMINI_API_KEY`
+(for the natural-language search), and the clip archive must not be writable by it:
+`sudo bash deploy/harden.sh` (with the services stopped) creates `web.env` and sets
+the permissions.
+
 Use a long random app password (a password manager can generate one): it is the
 second lock after Cloudflare Access.
 

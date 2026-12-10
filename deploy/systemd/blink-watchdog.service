@@ -15,3 +15,7 @@ ExecStart=/opt/blink-describer/.venv/bin/python -m blink_describer.watchdog --co
 StateDirectory=blink-watchdog
 StateDirectoryMode=0700
 TimeoutStartSec=120
+NoNewPrivileges=yes
+ProtectSystem=full
+PrivateTmp=yes
+ProtectHome=read-only

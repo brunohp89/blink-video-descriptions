@@ -13,9 +13,10 @@ User=blinkweb
 Group=blink
 UMask=0002
 WorkingDirectory=/opt/blink-describer
-# systemd reads the secrets as root and passes them as environment variables,
-# so .env can stay readable by root only.
-EnvironmentFile=/opt/blink-describer/.env
+# systemd reads the secrets as root and passes them as environment variables. The web
+# app gets its own file with only what it needs (WEB_* and GEMINI_API_KEY for the
+# natural-language search), not the GPU agent token or the LM Studio key.
+EnvironmentFile=/opt/blink-describer/web.env
 ExecStart=/opt/blink-describer/.venv/bin/python -m blink_describer.web serve --config /opt/blink-describer/config.yaml
 # Restart after any exit, not only errors; never give up (no start rate limit).
 Restart=always
@@ -25,6 +26,16 @@ ProtectSystem=strict
 ReadWritePaths=/mnt/ssd/blink-describer
 ProtectHome=true
 PrivateTmp=true
+PrivateDevices=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallArchitectures=native
 
 [Install]
 WantedBy=multi-user.target
