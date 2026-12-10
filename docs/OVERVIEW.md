@@ -175,6 +175,81 @@ turn it off in Diagnostica).
 
 The evening summary ends with "✅ Sistema OK" when everything worked during the day.
 
+## Where things are in the repository
+
+The code lives in `src/blink_describer/`; everything else supports it. In the tables,
+"runs in" says which program on the Pi (or the PC) uses that file.
+
+```
+blink-video-descriptions/
+├── src/blink_describer/   the program (Python)
+├── tests/                 automatic checks of the program (pytest)
+├── deploy/                files to install on the Pi and the PC (services, scripts)
+├── docs/                  this guide, installation, operations, design decisions
+├── experiments/           Phase 0a tools to compare AI models on labelled clips
+├── config.example.yaml    template of config.yaml (the real one stays on the Pi)
+├── .env.example           template of .env (the secrets; the real one stays on the Pi)
+├── pyproject.toml, uv.lock  Python dependencies (installed with `uv sync`)
+└── README.md              status and technical summary
+```
+
+### The main programs (entry points)
+
+| Command | Runs in | What it is |
+|---|---|---|
+| `python -m blink_describer` | `blink-describer` service (Pi, root) | the pipeline: `service.py` starts the ingest, worker and presence threads |
+| `python -m blink_describer.web serve` | `blink-web` service (Pi) | the web app; `web/__main__.py` also creates secrets and the password hash |
+| `python -m blink_describer.gadget up/down` | `blink-gadget` service (Pi, root) | the pretend USB drive |
+| `python -m blink_describer.watchdog` | `blink-watchdog` timer, every 15 s (Pi, root) | restarts stopped services, outage alerts, heartbeat |
+| `python -m blink_describer.cleanup` | `blink-cleanup` timer, Sunday 03:30 (Pi, root) | weekly cleanup of the pretend USB drive |
+| `python -m blink_describer.report` | by hand (Pi) | one-page health report |
+| `python -m blink_describer.gpu_agent` | Task Scheduler (gaming PC) | tells the Pi whether the GPU is free |
+
+### Inside `src/blink_describer/`
+
+| File or folder | What it does |
+|---|---|
+| `config.py` | reads `config.yaml` and checks every setting (with defaults) |
+| `storage.py` | the database (SQLite on the SSD): clips, jobs, descriptions, notifications, ratings, settings |
+| `clips.py` | understands Blink file names (camera, date and time) |
+| `media.py` | video tools (ffmpeg): duration, frames, thumbnails, audio removal |
+| `gadget/` | the pretend USB drive (Linux "configfs") and its command line |
+| `ingest/image.py` | opens the drive image safely (read-only, or read-write only for the cleanup) |
+| `ingest/service.py` | finds new clips, copies them to the archive, queues them for description |
+| `ingest/watch.py` | Phase 0b monitor that measured how fast clips appear (no longer used) |
+| `processor/worker.py` | for each clip: thumbnail, which AI, description, notify or not, grouping per event |
+| `describers/` | the AI side: `prompt.py` (instructions to the models), `schema.py` (the answer format, Italian check), `chain.py` (PC, then Flash-Lite, then Hydrogen), `local_vision.py` (gaming PC), `gemini.py` (Google), `factory.py` (builds them from the config) |
+| `gpu_guard.py`, `lmstudio.py` | ask the gaming PC whether the GPU is free and the model loaded |
+| `gpu_agent.py` | the small program on the gaming PC |
+| `rules/policy.py` | the notification rules (people outside, inside, time of day, nobody home) |
+| `rules/throttle.py` | limits paid analyses when a camera records many clips in a row |
+| `presence.py` | who is home: looks for the family phones on the Wi-Fi |
+| `notifiers/` | how notifications leave: `webpush.py` (phones), `ntfy.py` (optional, unused) |
+| `billing.py` | estimated Gemini credit and its alerts |
+| `disk.py` | SSD and drive space, with alerts |
+| `health.py` | alerts for silent failures (AI failing, drive not read, no clips, watchdog off) |
+| `digest.py` | the 21:30 summary |
+| `nlsearch.py` | "✨ Chiedi": turns a question into search filters with Flash-Lite |
+| `evaluation.py` | scores models against labels (Phase 0a; also reads the ratings CSV) |
+| `cleanup.py`, `watchdog.py`, `report.py`, `service.py` | the programs listed above |
+| `web/app.py` | every page and API of the app (timeline, clip, search, Diagnostica, login) |
+| `web/auth.py` | password check and login blocking |
+| `web/templates/` | the HTML of the pages (Jinja) |
+| `web/static/` | style (`app.css`), phone-side code (`app.js`), notifications (`sw.js`), icons |
+
+### Other folders
+
+| Folder | Contents |
+|---|---|
+| `deploy/systemd/` | the service and timer files copied to `/etc/systemd/system/` on the Pi |
+| `deploy/blinkctl` | the `blinkctl` command (status, stop, start, logs) |
+| `deploy/harden.sh` | one-off security setup (web.env, permissions) |
+| `deploy/boot/` | the line to add to the Pi's boot configuration for the USB gadget |
+| `deploy/pc_agent/` | how the GPU agent starts on the gaming PC |
+| `experiments/` | `phase0a_describe.py` (runs several models on labelled clips), `rescore.py` (recomputes scores), `import_app_clips.py` (Phase 0a only) |
+| `tests/` | one test file per module (`test_web.py` for the app, `test_worker.py` for the worker, ...); `uv run pytest` runs them all |
+| `docs/` | `OVERVIEW.md` (this page), `PHASE1.md` (installation), `OPERATIONS.md` (daily use), `PHASE0B.md` (USB tests, historical), `PROJECT_BRIEF.md` (design and decisions) |
+
 ## Words used in this project
 
 | Word | Meaning |
