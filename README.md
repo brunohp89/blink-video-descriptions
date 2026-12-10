@@ -2,7 +2,7 @@
 
 Self-hosted pipeline for Blink cameras without a subscription. A Raspberry Pi 4 acts as the USB drive of the Sync Module 2 (Local Storage mode), picks up new motion clips, asks a multimodal LLM for a short Italian description plus structured tags, and pushes a notification with a thumbnail to the phone. Clips and descriptions are archived and searchable from an installable web app (PWA) published through Cloudflare Tunnel + Access.
 
-The full design, constraints and milestones are in [docs/PROJECT_BRIEF.md](docs/PROJECT_BRIEF.md).
+**New here?** Start from [docs/OVERVIEW.md](docs/OVERVIEW.md): a diagram and a plain-language guide to every piece. The full design, constraints and milestones are in [docs/PROJECT_BRIEF.md](docs/PROJECT_BRIEF.md); daily operation in [docs/OPERATIONS.md](docs/OPERATIONS.md).
 
 ## Status
 
