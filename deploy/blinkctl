@@ -3,6 +3,7 @@
 #   sudo install -m 755 /opt/blink-describer/deploy/blinkctl /usr/local/bin/blinkctl
 # Usage: blinkctl status | sudo blinkctl stop | sudo blinkctl start | sudo blinkctl restart | blinkctl logs
 #        sudo blinkctl backup (run the Google Drive backup now and show how it went)
+#        sudo blinkctl check  (validate config.yaml: run it after every edit, before a restart)
 set -euo pipefail
 
 # Start order; stop runs it backwards. The watchdog timer goes down first and up last,
@@ -33,14 +34,36 @@ case "${1:-status}" in
     ;;
   start)
     need_root start
-    systemctl start "${CHAIN[@]}"   # also mounts the SSD
+    rc=0
+    systemctl start "${CHAIN[@]}" || rc=$?   # also mounts the SSD
+    # Always bring the watchdog back, even when a service failed to start: it keeps
+    # retrying and it reports the problem.
     systemctl start blink-watchdog.timer
     "$0" status
+    exit "$rc"
     ;;
   restart)
     need_root restart
+    "$0" check
     "$0" stop
     "$0" start
+    ;;
+  check)
+    need_root check
+    cd /opt/blink-describer
+    .venv/bin/python - <<'PY'
+import sys
+from pathlib import Path
+
+from blink_describer.config import ConfigError, load_config
+
+try:
+    load_config(Path("config.yaml"))
+except ConfigError as exc:
+    print(f"config.yaml NOT valid, nothing restarted:\n{exc}", file=sys.stderr)
+    sys.exit(1)
+print("config.yaml ok")
+PY
     ;;
   backup)
     need_root backup
@@ -53,7 +76,7 @@ case "${1:-status}" in
     exec journalctl -f -u blink-describer -u blink-web -u blink-watchdog -u blink-gadget
     ;;
   *)
-    echo "Usage: blinkctl status|stop|start|restart|logs|backup" >&2
+    echo "Usage: blinkctl status|stop|start|restart|logs|backup|check" >&2
     exit 2
     ;;
 esac

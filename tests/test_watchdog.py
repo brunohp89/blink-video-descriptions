@@ -183,3 +183,40 @@ def test_restart_without_ssd_issue_has_reboot_instructions(tmp_path: Path) -> No
     h.systemd.start_works = False
     assert h.run() == "down"
     assert "sudo reboot" in h.sent[0].message and "SSD" not in h.sent[0].message
+
+
+def test_broken_config_is_reported_to_healthchecks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import urllib.request
+
+    from blink_describer import watchdog
+
+    broken = tmp_path / "config.yaml"
+    broken.write_text("timezone: America/New_York\n  sudo nano /opt/blink-describer/c\nx: 1\n")
+    sent: list[tuple[str, bytes]] = []
+
+    class Response:
+        def __enter__(self) -> Response:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+        def read(self) -> bytes:
+            return b"OK"
+
+    def fake_urlopen(request: urllib.request.Request, timeout: float) -> Response:
+        sent.append((request.full_url, request.data or b""))
+        return Response()
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setenv("HEALTHCHECK_URL", "https://hc-ping.com/abc")
+    monkeypatch.setattr(watchdog, "nothing_to_do", lambda *args: False)
+    state = tmp_path / "state.json"
+    args = ["--config", str(broken), "--env-file", str(tmp_path / "none"), "--state", str(state)]
+
+    assert watchdog.main(args) == 2
+    assert sent[0][0] == "https://hc-ping.com/abc/fail"
+    assert b"config.yaml non valido" in sent[0][1] and b"blinkctl check" in sent[0][1]
+    assert watchdog.main(args) == 2 and len(sent) == 1  # at most every 5 minutes

@@ -398,9 +398,36 @@ def main(argv: Sequence[str] | None = None) -> int:
         config = load_config(args.config)
     except ConfigError as exc:
         logger.error("%s", exc)
+        report_broken_config(args.state, datetime.now(UTC), str(exc))
         return 2
     result = Watchdog(config, systemd, args.state, build_notifiers(config)).run_once()
     return 1 if result == "down" else 0
+
+
+def report_broken_config(state_path: Path, now: datetime, error: str) -> None:
+    """config.yaml cannot be read: nothing can be restarted (the services need it too),
+    so at least tell healthchecks.io at once, with the error, at most every 5 minutes."""
+    url = os.environ.get(HEARTBEAT_ENV, "").strip()
+    if not url:
+        return
+    state = WatchdogState.load(state_path)
+    if state.last_ping and now - from_iso(state.last_ping) < HEARTBEAT_EVERY:
+        return
+    state.last_ping = to_iso(now)
+    body = (
+        "config.yaml non valido: servizi fermi, watchdog senza effetto. "
+        "Correggi il file e verifica con: sudo blinkctl check\n" + error[:800]
+    ).encode()
+    try:
+        request = urllib.request.Request(url.rstrip("/") + "/fail", data=body, method="POST")
+        with urllib.request.urlopen(request, timeout=10) as response:
+            response.read()
+    except OSError as exc:
+        logger.warning("heartbeat failed: %s", exc)
+    try:
+        state.save(state_path)
+    except OSError as exc:
+        logger.warning("could not save the watchdog state: %s", exc)
 
 
 def nothing_to_do(systemd: Systemd, state_path: Path, now: datetime) -> bool:

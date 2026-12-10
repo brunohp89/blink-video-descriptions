@@ -141,6 +141,7 @@ for `evaluation.load_labels` and future prompt or model comparisons.
 | SD card 90% full | "Problema: scheda SD piena" |
 | no Google Drive backup for 3 days (token expired, Drive full, no internet) | "Problema: backup fermo" |
 | Gemini credit low or exhausted, SSD/drive almost full, cleanup failed | dedicated pushes |
+| `config.yaml` broken (services cannot start) | healthchecks.io failure "config.yaml non valido" with the error, within 5 min |
 | **Pi off, frozen or without internet** | healthchecks.io (email/Telegram): the watchdog pings it every 5 min, or its `/fail` address with the problems above; no ping within the grace time = alert |
 
 The evening digest ends with "✅ Sistema OK" or the list of what needs a look,
@@ -179,8 +180,16 @@ sudo systemctl daemon-reload && sudo blinkctl start
 ```bash
 sudo blinkctl stop      # watchdog first, then web app, describer, gadget
 sudo blinkctl start     # gadget (mounts the SSD), describer, web app, then watchdog
-sudo blinkctl restart
+sudo blinkctl restart   # checks config.yaml first: a broken file stops nothing
+sudo blinkctl check     # validate config.yaml after every edit
 ```
+
+`config.yaml` is read by every service and by the watchdog: with a broken file
+(e.g. a command pasted into it by mistake) nothing can start. `blinkctl check` says
+which line is wrong; `blinkctl restart` refuses to stop anything until it is fixed;
+`blinkctl start` always turns the watchdog back on. If the file breaks anyway, the
+watchdog sends healthchecks.io a "config.yaml non valido" failure with the error
+within 5 minutes.
 
 While stopped the Sync Module has no drive, so keep it short. To change one service
 only, stop the watchdog first (`sudo systemctl stop blink-watchdog.timer`) or it starts
