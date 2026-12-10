@@ -38,9 +38,11 @@ from blink_describer.nlsearch import (
     GeminiInterpreter,
     Interpretation,
     InterpretError,
+    SearchFilters,
     answer_lines,
     apply_filters,
     describe_filters,
+    explain_no_results,
     keywords,
     summary_by_day,
 )
@@ -634,6 +636,7 @@ def create_app(
         ai_error: str | None = None
         reply: str | None = None
         notice: str | None = None  # the question was not searched: say why
+        no_results: str | None = None  # nothing matched: say what was checked (free)
         with database() as db:
             cameras = db.cameras()
             views: list[ClipView] = []
@@ -643,7 +646,7 @@ def create_app(
                 try:
                     answer = ask(query, local_today(), known_cameras(db))
                     db.add_extra_cost("search", answer.cost_usd, now())
-                    filters = answer.filters
+                    filters = answer.filters.with_species_from_words()
                     if camera:
                         filters = filters.model_copy(update={"cameras": [camera]})
                     # No list of every clip and no paid answer for a question that is
@@ -655,6 +658,8 @@ def create_app(
                     else:
                         views = apply_filters(db, filters, tz, known_cameras(db), limit=limit)
                         understood = describe_filters(filters)
+                        if not views:
+                            no_results = explain_no_results(db, filters, tz, known_cameras(db))
                 except InterpretError as exc:
                     logger.warning("natural-language search failed: %s", exc)
                     ai_error = "La ricerca AI non è disponibile ora: risultati per parole chiave."
@@ -667,6 +672,9 @@ def create_app(
                         logger.warning("search answer failed: %s", exc)
             if understood is None and notice is None and terms:
                 views = db.search_clips(terms, camera or None, limit=limit)
+                if not views:
+                    plain = SearchFilters(words=terms, cameras=[camera] if camera else [])
+                    no_results = explain_no_results(db, plain, tz, known_cameras(db))
 
         def link(cam: str | None) -> str:
             params = {"q": query, "camera": cam, "ai": "1" if understood else None}
@@ -688,6 +696,7 @@ def create_app(
                 "ai_error": ai_error,
                 "reply": reply,
                 "notice": notice,
+                "no_results": no_results,
                 "summary": summary_by_day(views, tz) if views else [],
             },
         )

@@ -40,7 +40,7 @@
   {% for clip, local, clip_badges in clips %}
   {% include "_card.html" %}
   {% else %}
-  <p class="empty">Nessuna clip trovata.</p>
+  {% if no_results %}<p class="no-results">{{ no_results }}</p>{% else %}<p class="empty">Nessuna clip trovata.</p>{% endif %}
   {% endfor %}
   {% else %}
   <p class="muted small">🔍 cerca le parole nelle descrizioni: più parole restringono la ricerca (es. "persona garage"); maiuscole e accenti non contano.{% if ai_ready %}<br>✨ Chiedi capisce le domande, es. "volpi di notte la settimana scorsa", "quando è passato il corriere ieri?" (costa una frazione di centesimo).{% endif %}</p>

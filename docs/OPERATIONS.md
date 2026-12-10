@@ -81,6 +81,12 @@ The **Cerca** tab has two buttons:
      only those descriptions (text, at most 80 clips), shown above the list with a
      reminder to check the clips.
 
+  When nothing matches (either button), the page explains it for free instead of a
+  bare "no clips": what was looked for and where, how many clips were checked over
+  which days, and for animals which species were seen instead. Italian animal names
+  ("puzzola", "volpi") always search the animal, and the question picks cameras only
+  when it names one.
+
   A question that is not about the clips ("come si cucina il ragù?") or that sets no
   filter at all gets a short message instead: no clip list and no second call, so it
   costs only the first one (it still counts in the daily limit).

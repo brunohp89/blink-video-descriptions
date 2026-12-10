@@ -19,6 +19,7 @@ from datetime import date, datetime, time, timedelta, tzinfo
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from blink_describer.config import GeminiConfig
+from blink_describer.digest import SPECIES_IT
 from blink_describer.storage import ClipView, Database, fold
 
 logger = logging.getLogger(__name__)
@@ -40,8 +41,11 @@ does not ask:
   "la settimana scorsa" = the 7 days before today, "a novembre" = that month).
 - "hour_from", "hour_to": local hours 0-24, end excluded ("di notte" = 22 and 6,
   "ieri sera" = 18 and 24, "stamattina" = 6 and 12).
-- "cameras": camera names, only from the list given.
-- "animals": species, only from: {", ".join(SPECIES)}.
+- "cameras": camera names from the list given, only when the question names a camera;
+  never pick cameras from the subject (an animal or a place like "giardino" is not a
+  camera name).
+- "animals": species, only from this list (Italian names in brackets):
+  {", ".join(f"{s} ({SPECIES_IT[s][0]})" for s in SPECIES)}.
 - "people_outside", "people_inside", "vehicles", "package", "unusual", "notified":
   true/false only when asked (e.g. "un corriere" = package true; "qualcuno in giardino"
   = people_outside true; "cose strane" = unusual true; "notifiche" = notified true).
@@ -73,6 +77,18 @@ class SearchFilters(BaseModel):
     @classmethod
     def _null_is_false(cls, value: object) -> object:
         return False if value is None else value
+
+    def with_species_from_words(self) -> SearchFilters:
+        """Italian animal names the model left in `words`, moved to `animals`."""
+        moved: list[str] = []
+        kept: list[str] = []
+        for word in self.words:
+            species = species_for(word)
+            (moved if species else kept).append(species or word)
+        if not moved:
+            return self
+        animals = list(dict.fromkeys([*self.animals, *moved]))
+        return self.model_copy(update={"animals": animals, "words": kept})
 
     def is_empty(self) -> bool:
         """True when the question set no filter at all (it would match every clip)."""
@@ -235,14 +251,20 @@ class GeminiInterpreter:
         return Interpretation(filters, cost)
 
 
-def apply_filters(
-    db: Database,
-    filters: SearchFilters,
-    tz: tzinfo,
-    known_cameras: Sequence[str],
-    limit: int = 100,
-) -> list[ClipView]:
-    """The clips matching the filters, newest first (runs locally)."""
+def species_for(word: str) -> str | None:
+    """The species an Italian animal word (or its stem) names, e.g. "puzzol" -> skunk."""
+    w = fold(word.strip())
+    if len(w) < 4:
+        return None
+    for species, names in SPECIES_IT.items():
+        if species == "other":
+            continue
+        if w == species or any(fold(n) == w or fold(n).startswith(w) for n in names):
+            return species
+    return None
+
+
+def _period(filters: SearchFilters, tz: tzinfo) -> tuple[datetime, datetime]:
     start = (
         datetime.combine(filters.date_from, time.min, tz)
         if filters.date_from
@@ -253,6 +275,18 @@ def apply_filters(
         if filters.date_to
         else datetime(2100, 1, 1, tzinfo=tz)
     )
+    return start, end
+
+
+def apply_filters(
+    db: Database,
+    filters: SearchFilters,
+    tz: tzinfo,
+    known_cameras: Sequence[str],
+    limit: int = 100,
+) -> list[ClipView]:
+    """The clips matching the filters, newest first (runs locally)."""
+    start, end = _period(filters, tz)
     by_fold = {fold(c): c for c in known_cameras}
     cameras = {by_fold[fold(c)] for c in filters.cameras if fold(c) in by_fold}
     species = {a for a in filters.animals if a in SPECIES}
@@ -343,8 +377,6 @@ def answer_lines(views: Sequence[ClipView], tz: tzinfo) -> list[str]:
 
 def describe_filters(filters: SearchFilters) -> str:
     """Short Italian label of what was searched, shown above the results."""
-    from blink_describer.digest import SPECIES_IT
-
     parts: list[str] = []
     if filters.date_from or filters.date_to:
         a = filters.date_from.strftime("%d/%m") if filters.date_from else "…"
@@ -368,3 +400,79 @@ def describe_filters(filters: SearchFilters) -> str:
     if filters.words:
         parts.append(" ".join(f'"{w}"' for w in filters.words))
     return " · ".join(parts) or "tutte le clip"
+
+
+def _day(d: date) -> str:
+    return f"{d.day} {_MONTHS[d.month - 1]}"
+
+
+def _join(items: Sequence[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " e " + items[-1]
+
+
+def explain_no_results(
+    db: Database, filters: SearchFilters, tz: tzinfo, known_cameras: Sequence[str]
+) -> str:
+    """Why nothing matched, in Italian: what was looked for, where, over which clips,
+    and (for animals) what was seen instead. Free: it only reads the database."""
+    what: list[str] = []
+    if filters.animals:
+        what.append(_join([SPECIES_IT.get(a, (a, a))[0] for a in filters.animals]))
+    flags = {
+        "people_outside": "persone fuori", "people_inside": "persone in casa",
+        "vehicles": "veicoli", "package": "pacchi", "unusual": "cose sospette",
+    }  # fmt: skip
+    for key, label in flags.items():
+        value = getattr(filters, key)
+        if value is not None:
+            what.append(label if value else f"senza {label}")
+    if filters.notified is not None:
+        what.append("notifiche" if filters.notified else "senza notifica")
+    if filters.words:
+        what.append(" ".join(f"«{w}»" for w in filters.words))
+    sentence = "Non ho trovato nessuna clip" + (f" con {_join(what)}" if what else "")
+
+    by_fold = {fold(c): c for c in known_cameras}
+    cameras = [by_fold[fold(c)] for c in filters.cameras if fold(c) in by_fold]
+    if cameras:
+        sentence += f" su {_join(cameras)}"
+    if filters.hour_from is not None and filters.hour_to is not None:
+        sentence += f" tra le {filters.hour_from} e le {filters.hour_to}"
+    if filters.date_from and filters.date_to and filters.date_from == filters.date_to:
+        sentence += f" il {_day(filters.date_from)}"
+    elif filters.date_from or filters.date_to:
+        a = f"dal {_day(filters.date_from)}" if filters.date_from else "dall'inizio"
+        b = f"al {_day(filters.date_to)}" if filters.date_to else "a oggi"
+        sentence += f" {a} {b}"
+    out = [sentence + "."]
+
+    start, end = _period(filters, tz)
+    scope = [
+        v for v in db.clip_views(start, end, limit=100_000)
+        if not cameras or v.camera in cameras
+    ]  # fmt: skip
+    if not scope:
+        where = " di quella camera" if len(cameras) == 1 else " di quelle camere" if cameras else ""
+        when = " in quel periodo" if filters.date_from or filters.date_to else ""
+        out.append(f"Nell'archivio non c'è nessuna clip{where}{when}.")
+        return " ".join(out)
+    described = [v for v in scope if v.description]
+    days = sorted(v.recorded_at_utc.astimezone(tz).date() for v in scope)
+    span = (
+        f"il {_day(days[0])}" if days[0] == days[-1] else f"dal {_day(days[0])} al {_day(days[-1])}"
+    )
+    out.append(f"Ho controllato {len(scope)} clip ({len(described)} descritte), {span}.")
+    if filters.animals:
+        seen: dict[str, int] = {}
+        for view in described:
+            for animal in (view.description or {}).get("animals") or []:
+                seen[str(animal)] = seen.get(str(animal), 0) + 1
+        if seen:
+            top = sorted(seen.items(), key=lambda kv: -kv[1])[:5]
+            names = [f"{SPECIES_IT.get(a, (a, a))[0 if n == 1 else 1]} ({n})" for a, n in top]
+            out.append(f"Animali visti in quelle clip: {_join(names)}.")
+        else:
+            out.append("In quelle clip non è stato visto nessun animale.")
+    if cameras and len(cameras) < len(known_cameras):
+        out.append("Tocca «Tutte le camere» per cercare anche sulle altre.")
+    return " ".join(out)

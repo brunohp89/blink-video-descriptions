@@ -518,10 +518,16 @@ def test_search(client: TestClient, tmp_path: Path) -> None:
 
     both = client.get("/cerca?q=persona+garage").text  # every term must match
     assert "Una persona entra nel garage." in both and "Un cane" not in both
-    assert "Nessuna clip trovata" in client.get("/cerca?q=persona+cane").text
+    none = client.get("/cerca?q=persona+cane").text  # explained, not just "nessuna"
+    assert "Non ho trovato nessuna clip con «persona» «cane»." in none
+    assert "Ho controllato 3 clip (2 descritte), il 7 dicembre." in none
     assert "Un cane" not in client.get("/cerca?q=%25%25").text  # punctuation is not a term
     assert "Un cane" in client.get("/cerca?q=terrazza&camera=Deck").text
-    assert "Nessuna clip" in client.get("/cerca?q=terrazza&camera=Garage").text
+    garage = client.get("/cerca?q=terrazza&camera=Garage").text
+    assert (
+        "nessuna clip con «terrazza» su Garage. "
+        "Nell&#39;archivio non c&#39;è nessuna clip di quella camera." in garage
+    )
 
 
 def test_search_folds_accents(tmp_path: Path) -> None:
@@ -942,3 +948,44 @@ def test_off_topic_and_empty_questions_cost_one_call(
         assert written == []
         diag = c.get("/diagnostica?periodo=tutto").text
         assert "2 dom." in diag  # both questions still count (one cheap call each)
+
+
+def test_no_results_explained_and_italian_species(
+    tmp_path: Path, synthetic_clip: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import date
+
+    from blink_describer.nlsearch import Interpretation, SearchFilters, species_for
+
+    assert species_for("puzzola") == "skunk" and species_for("Volpi") == "fox"
+    assert species_for("puzzol") == "skunk" and species_for("rossa") is None
+    moved = SearchFilters(words=["puzzola", "rossa"]).with_species_from_words()
+    assert moved.animals == ["skunk"] and moved.words == ["rossa"]
+
+    monkeypatch.setenv("WEB_PASSWORD_HASH", _HASH)
+    monkeypatch.setenv("WEB_SESSION_SECRET", "s" * 48)
+    monkeypatch.setenv("WEB_VAPID_PRIVATE_KEY", PRIVATE)
+    config = _config(tmp_path)
+    db = Database(config.paths.db_path)
+    base = {"vehicles": [], "package": False, "unusual": False, "people_count": 0,
+            "people_indoor_visible": 0}  # fmt: skip
+    fox = {**base, "animals": ["fox"], "summary": "Una volpe attraversa il prato."}
+    cat = {**base, "animals": ["cat"], "summary": "Un gatto sul muretto."}
+    _add(db, config, synthetic_clip, NOW - timedelta(days=1), fox, 1)
+    _add(db, config, synthetic_clip, NOW - timedelta(hours=2), fox, 2)
+    _add(db, config, synthetic_clip, NOW - timedelta(hours=1), cat, 3)
+    db.close()
+
+    def interpret(question: str, today: date, cameras: object) -> Interpretation:
+        return Interpretation(SearchFilters(words=["puzzola"]), 0.0002)
+
+    app = create_app(config, now=lambda: NOW, interpreter=interpret)
+    with TestClient(app, base_url="https://blink.test") as c:
+        _login(c)
+        page = c.get("/cerca?q=quando+c%27era+una+puzzola&ai=1").text
+        assert "Non ho trovato nessuna clip con puzzola." in page
+        assert "Ho controllato 3 clip (3 descritte), dal 6 dicembre al 7 dicembre." in page
+        assert "Animali visti in quelle clip: volpi (2) e gatto (1)." in page
+        keyword = c.get("/cerca?q=giraffa").text  # keyword search explains too
+        assert "Non ho trovato nessuna clip con «giraffa»." in keyword
+        assert "Ho controllato 3 clip" in keyword
