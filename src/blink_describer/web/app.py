@@ -58,6 +58,15 @@ from blink_describer.storage import (
 )
 from blink_describer.web.auth import LoginLimiter, verify_password
 
+OFF_TOPIC = (
+    "Rispondo solo a domande sulle clip delle telecamere, "
+    'es. "chi è passato in giardino ieri sera?".'
+)
+NOT_UNDERSTOOD = (
+    "Non ho capito cosa cercare nelle clip: aggiungi quando, dove o cosa, "
+    'es. "persone sul vialetto stamattina".'
+)
+
 logger = logging.getLogger(__name__)
 
 HERE = Path(__file__).parent
@@ -624,6 +633,7 @@ def create_app(
         understood: str | None = None
         ai_error: str | None = None
         reply: str | None = None
+        notice: str | None = None  # the question was not searched: say why
         with database() as db:
             cameras = db.cameras()
             views: list[ClipView] = []
@@ -636,8 +646,15 @@ def create_app(
                     filters = answer.filters
                     if camera:
                         filters = filters.model_copy(update={"cameras": [camera]})
-                    views = apply_filters(db, filters, tz, known_cameras(db), limit=limit)
-                    understood = describe_filters(filters)
+                    # No list of every clip and no paid answer for a question that is
+                    # off topic or that sets no filter.
+                    if filters.off_topic:
+                        notice = OFF_TOPIC
+                    elif filters.is_empty():
+                        notice = NOT_UNDERSTOOD
+                    else:
+                        views = apply_filters(db, filters, tz, known_cameras(db), limit=limit)
+                        understood = describe_filters(filters)
                 except InterpretError as exc:
                     logger.warning("natural-language search failed: %s", exc)
                     ai_error = "La ricerca AI non è disponibile ora: risultati per parole chiave."
@@ -648,7 +665,7 @@ def create_app(
                         reply = written.text
                     except InterpretError as exc:
                         logger.warning("search answer failed: %s", exc)
-            if understood is None and terms:
+            if understood is None and notice is None and terms:
                 views = db.search_clips(terms, camera or None, limit=limit)
 
         def link(cam: str | None) -> str:
@@ -670,6 +687,7 @@ def create_app(
                 "understood": understood,
                 "ai_error": ai_error,
                 "reply": reply,
+                "notice": notice,
                 "summary": summary_by_day(views, tz) if views else [],
             },
         )

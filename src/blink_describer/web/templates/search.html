@@ -20,7 +20,9 @@
 
 <main class="list">
   {% if ai_error %}<p class="small">⚠️ {{ ai_error }}</p>{% endif %}
-  {% if q %}
+  {% if notice %}
+  <p class="small">💬 {{ notice }}</p>
+  {% elif q %}
   {% if understood %}
   <p class="muted small">✨ Ho cercato: <strong>{{ understood }}</strong> · {% if clips|length >= limit %}le {{ limit }} più recenti{% else %}{{ clips|length }} clip{% endif %}</p>
   {% if reply %}<div class="answer"><p>{{ reply }}</p><p class="muted small">Risposta scritta dall'AI dalle descrizioni qui sotto: verifica sulle clip.</p></div>{% endif %}

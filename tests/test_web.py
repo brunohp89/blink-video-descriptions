@@ -894,3 +894,51 @@ def test_ask_answer_summary_and_search_costs(
         assert "Dentro casa:" in keyword and len(seen) == 1
         diag = c.get("/diagnostica?periodo=tutto").text
         assert "Ricerche" in diag and "1 dom." in diag and "$0.001" in diag
+
+
+def test_off_topic_and_empty_questions_cost_one_call(
+    tmp_path: Path, synthetic_clip: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from collections.abc import Sequence
+    from datetime import date
+
+    from blink_describer.nlsearch import Answer, Interpretation, SearchFilters, parse_answer
+
+    assert parse_answer('{"off_topic": true, "words": null}').off_topic
+    assert not parse_answer('{"off_topic": null}').off_topic
+    assert parse_answer('{"off_topic": false}').is_empty()
+    assert not SearchFilters(words=["ragu"]).is_empty()
+
+    monkeypatch.setenv("WEB_PASSWORD_HASH", _HASH)
+    monkeypatch.setenv("WEB_SESSION_SECRET", "s" * 48)
+    monkeypatch.setenv("WEB_VAPID_PRIVATE_KEY", PRIVATE)
+    config = _config(tmp_path)
+    db = Database(config.paths.db_path)
+    desc = {"animals": [], "vehicles": [], "package": False, "unusual": False,
+            "summary": "Una persona cucina il ragù in cucina.", "people_count": 0,
+            "people_indoor_visible": 1}  # fmt: skip
+    _add(db, config, synthetic_clip, NOW - timedelta(hours=1), desc, 1)
+    db.close()
+    filters = {"off": SearchFilters(off_topic=True), "empty": SearchFilters()}
+    written: list[Sequence[str]] = []
+
+    def interpret(question: str, today: date, cameras: object) -> Interpretation:
+        return Interpretation(filters[question.split()[0]], 0.0002)
+
+    def write(question: str, lines: Sequence[str]) -> Answer:
+        written.append(lines)
+        return Answer("non usata", 0.0008)
+
+    app = create_app(config, now=lambda: NOW, interpreter=interpret, answerer=write)
+    with TestClient(app, base_url="https://blink.test") as c:
+        _login(c)
+        # Off topic: no clip list (not even the keyword fallback on "ragù") and no answer.
+        page = c.get("/cerca?q=off+come+cucinare+il+ragù&ai=1").text
+        assert "Rispondo solo a domande sulle clip" in page
+        assert "Una persona cucina" not in page and "Ho cercato" not in page
+        # No filter at all: ask to rephrase instead of listing every clip.
+        page = c.get("/cerca?q=empty+dimmi+qualcosa&ai=1").text
+        assert "Non ho capito cosa cercare" in page and "Una persona cucina" not in page
+        assert written == []
+        diag = c.get("/diagnostica?periodo=tutto").text
+        assert "2 dom." in diag  # both questions still count (one cheap call each)

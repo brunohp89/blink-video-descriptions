@@ -33,6 +33,9 @@ PROMPT = f"""\
 Turn an Italian question about home security camera clips into search filters.
 Return only a JSON object with these keys; use null (or []) for anything the question
 does not ask:
+- "off_topic": true when the question is not about the camera clips or what happened
+  at home (recipes, general knowledge, chit-chat, requests to write something); then
+  leave every other key null. Otherwise false.
 - "date_from", "date_to": local dates YYYY-MM-DD, inclusive ("ieri" = yesterday,
   "la settimana scorsa" = the 7 days before today, "a novembre" = that month).
 - "hour_from", "hour_to": local hours 0-24, end excluded ("di notte" = 22 and 6,
@@ -64,6 +67,18 @@ class SearchFilters(BaseModel):
     unusual: bool | None = None
     notified: bool | None = None
     words: list[str] = Field(default_factory=list, max_length=5)
+    off_topic: bool = False
+
+    @field_validator("off_topic", mode="before")
+    @classmethod
+    def _null_is_false(cls, value: object) -> object:
+        return False if value is None else value
+
+    def is_empty(self) -> bool:
+        """True when the question set no filter at all (it would match every clip)."""
+        return self.model_dump(exclude={"off_topic"}) == SearchFilters().model_dump(
+            exclude={"off_topic"}
+        )
 
     # Models often answer null instead of [] or a bare string instead of a list.
     @field_validator("cameras", "animals", "words", mode="before")
@@ -135,6 +150,8 @@ description). Rules:
   outside, give the times when useful, and the number of clips.
 - Never invent clips, people, places or days that are not in the list; if the list
   does not answer the question, say so in one sentence.
+- If the question is not about these clips or what happened at home, reply only
+  "Rispondo solo a domande sulle clip delle telecamere." and nothing else.
 """
 
 MAX_ANSWER_CLIPS = 80

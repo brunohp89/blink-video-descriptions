@@ -81,6 +81,10 @@ The **Cerca** tab has two buttons:
      only those descriptions (text, at most 80 clips), shown above the list with a
      reminder to check the clips.
 
+  A question that is not about the clips ("come si cucina il ragù?") or that sets no
+  filter at all gets a short message instead: no clip list and no second call, so it
+  costs only the first one (it still counts in the daily limit).
+
   A question costs about $0.001 (both calls); at most `search.daily_limit` (50) a day,
   then keyword search. The Diagnostica cost table shows the questions and their cost
   for the period ("✨ Ricerche Chiedi"), and they count in the month's spend and the
