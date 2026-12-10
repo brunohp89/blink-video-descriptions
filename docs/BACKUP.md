@@ -106,10 +106,11 @@ backup:
 How much space the clips need: about the size of the last 30 days of the archive,
 
 ```bash
-sudo du -sh /mnt/ssd/blink-describer/clips/2026/*/* | tail -31
+sudo sh -c 'du -sh /mnt/ssd/blink-describer/clips/2026/*/* | tail -31'
 ```
 
-(the free Google account has 15 GB, shared with Gmail and Photos). With less than
+(`sh -c`: the archive is readable only by root, so root must expand the `*`;
+the free Google account has 15 GB, shared with Gmail and Photos). With less than
 `min_free_gb` (2) free on Drive, the clips are skipped and only settings and database go.
 To spare the home upload during the first run, set `bwlimit: "2M"`.
 
