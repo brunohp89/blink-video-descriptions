@@ -1,6 +1,6 @@
 # blink-describer
 
-Self-hosted pipeline for Blink cameras without a subscription. A Raspberry Pi 4 acts as the USB drive of the Sync Module 2 (Local Storage mode), picks up new motion clips, asks a multimodal LLM for a short Italian description plus structured tags, and pushes a notification with a thumbnail to the phone. Clips and descriptions are archived and searchable from a PWA over Tailscale.
+Self-hosted pipeline for Blink cameras without a subscription. A Raspberry Pi 4 acts as the USB drive of the Sync Module 2 (Local Storage mode), picks up new motion clips, asks a multimodal LLM for a short Italian description plus structured tags, and pushes a notification with a thumbnail to the phone. Clips and descriptions are archived and searchable from an installable web app (PWA) published through Cloudflare Tunnel + Access.
 
 The full design, constraints and milestones are in [docs/PROJECT_BRIEF.md](docs/PROJECT_BRIEF.md).
 
@@ -9,10 +9,10 @@ The full design, constraints and milestones are in [docs/PROJECT_BRIEF.md](docs/
 | Phase | Scope | State |
 |---|---|---|
 | 0a | AI spike: local model (LM Studio) vs Gemini on real clips | **Done** (2026-12-07): chain Qwen3.5-9B > Flash-Lite > Hydrogen |
-| 0b | USB gadget spike: Pi 4 + splitter + SM2 | **In progress**: procedure in [docs/PHASE0B.md](docs/PHASE0B.md) |
-| 1 | MVP pipeline + web app with push | **In progress**: code done, install on the Pi and Cloudflare setup pending ([docs/PHASE1.md](docs/PHASE1.md)) |
-| 2 | Viewer PWA, retention | Not started |
-| 3 | `/hint` from notif-control, rules, digest, NL search | Not started |
+| 0b | USB gadget spike: Pi 4 + splitter + SM2 | **Done** (2026-12-10): all robustness tests passed; one SSD dropout on 12-08 (USB 2 cable, mitigated by the watchdog), then a clean 23 h run ([docs/PHASE0B.md](docs/PHASE0B.md)) |
+| 1 | MVP pipeline + web app with push | **Done**, in production since 2026-12-09 ([docs/PHASE1.md](docs/PHASE1.md), operations in [docs/OPERATIONS.md](docs/OPERATIONS.md)) |
+| 2 | Viewer PWA, retention | **Done**: timeline, filters, player, download, keyword search, feedback; drive cleanup weekly, archive kept (Google Drive backup: optional, not started) |
+| 3 | Rules, digest, NL search | **Done**: presence (phones on Wi-Fi), notifications grouped per event, evening digest, natural-language search (Flash-Lite), health alerts + healthchecks.io heartbeat. `/hint` from notif-control: dropped (2026-12-09) |
 
 ## Layout
 
@@ -27,7 +27,18 @@ src/blink_describer/
   ingest/            # read-only image access; watch.py = Phase 0b clip monitor
   rules/throttle.py  # per-camera burst limit for paid analysis
   storage.py         # SQLite: clips, ingest ledger, job queue, descriptions, notifications
-  processor/worker.py  # describe + notify jobs (thumbnail, throttle, chain, policy)
+  processor/worker.py  # describe + notify jobs (thumbnail, throttle, chain, policy, event grouping)
+  service.py         # python -m blink_describer: ingest + worker (+ presence) threads
+  web/               # FastAPI PWA: timeline, clip page, search, Diagnostica, Web Push
+  presence.py        # who is home: ARP scan for the family phones
+  billing.py         # Gemini prepay balance estimate and alerts
+  disk.py, health.py # space alerts; silent-failure alerts (AI, drive, clips, watchdog)
+  digest.py          # evening summary push
+  nlsearch.py        # natural-language search: question -> filters (Flash-Lite)
+  cleanup.py         # weekly cleanup of the Sync Module's drive (root, gadget unbound)
+  watchdog.py        # restarts stopped services, pushes outages, healthchecks.io heartbeat
+  report.py          # one-command health report of the Pi
+  gpu_agent.py       # on the gaming PC: GPU load and games running (Task Scheduler)
   service.py         # python -m blink_describer: ingest + worker threads (systemd unit in deploy/)
   notifiers/         # Notifier protocol: Web Push (default), ntfy
   web/               # installable web app: clip list, player, descriptions, push

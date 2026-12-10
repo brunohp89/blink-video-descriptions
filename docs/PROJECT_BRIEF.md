@@ -272,7 +272,7 @@ Original plan:
 4. `experiments/phase0a_describe.py`: run the same clips through (a) local Gemma 4 via LM Studio with keyframes, (b) `gemini-3.1-flash-lite` with native video, (c) `gemini-4-hydrogen` with native video, (d) both Gemini models with the **same keyframes** given to Gemma, with the prompt above. Variant (d) separates the model effect from the input-format effect (video vs keyframes) and tells whether keyframes are good enough for the cheaper cloud path. Audio stripped before upload. Output a CSV with summary, tags, latency, token usage (from the API response), cost per backend. Paid API key (a few cents for 20 clips).
 5. Judge Italian quality, false-positive handling, latency. Confirm local as primary and pick the cloud fallback model and input format.
 
-**Phase 0b: Gadget spike (started 2026-12-07, splitter available)**
+**Phase 0b: Gadget spike (2026-12-07 to 2026-12-10, closed: go)**
 
 Step-by-step procedure, safety checks and go/no-go criteria: `docs/PHASE0B.md`. Tools: `python -m blink_describer.gadget` (create-image/up/down/status), `python -m blink_describer.ingest.watch` (read-only monitor: clip appearance, stability, delays, CSV), `deploy/systemd/blink-gadget.service`.
 
@@ -289,7 +289,17 @@ Original 0b plan:
 4. Robustness: SM2 power cycle, Pi 4 reboot, `gadget down/up`, cleanup cycle without reformat prompt.
 5. Go/no-go. If no-go: fallback 4.5, or wait for a Pi Zero 2 W.
 
-**Phase 1: MVP pipeline (started 2026-12-08)**
+**Status (2026-12-10).** Phases 0a, 0b and 1 are done; the system runs in production
+on the Pi since 2026-12-09. Phase 2 and 3 features shipped: PWA with timeline,
+filters, download, keyword and natural-language search, feedback per person;
+presence from the phones on the Wi-Fi; notifications grouped per event; evening
+digest; weekly drive cleanup and space alerts; watchdog, health alerts and an
+external healthchecks.io heartbeat; security hardening after a white-box review.
+Dropped: `/hint` from notif-control. Open: Google Drive backup (optional), a USB 3
+cable for the T7, using the collected feedback to tune prompts and the chain.
+Day-to-day operation: `docs/OPERATIONS.md`.
+
+**Phase 1: MVP pipeline (started 2026-12-08, done)**
 
 Done: SQLite storage (`storage.py`), ingest service (`ingest/service.py`: read-only scans, stability check, archive copy with SHA-256, describe jobs), worker (`processor/worker.py`: thumbnail, throttle, describer chain, notification policy, separate notify job, backoff and dead jobs), service entry point (`python -m blink_describer`, `deploy/systemd/blink-describer.service`).
 
