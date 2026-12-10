@@ -199,6 +199,8 @@ presence:
 # Gemini describer's model (a fraction of a cent each). Remove the section to disable.
 search:
   describer: gemini_flash_lite_video
+  daily_limit: 50           # AI questions per day, then keyword search
+  answer: true              # Flash-Lite also writes an answer from the matching descriptions
 
 # Evening push with the day in numbers (no model call, free).
 digest:

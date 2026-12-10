@@ -224,6 +224,9 @@ class SearchConfig(_StrictModel):
     # question alone is sent, a fraction of a cent each).
     describer: str = "gemini_flash_lite_video"
     daily_limit: int = Field(default=50, ge=0)  # AI questions per day; then keyword search
+    # Also have Flash-Lite write an articulated answer from the matching descriptions
+    # (text only, about $0.001 per question). The day-by-day summary is always free.
+    answer: bool = True
 
 
 class HealthConfig(_StrictModel):

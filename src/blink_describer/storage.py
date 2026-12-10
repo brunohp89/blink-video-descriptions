@@ -756,6 +756,20 @@ class Database:
         ).fetchone()
         return float(row["total"])
 
+    def extra_costs_summary(
+        self, start_utc: datetime | None = None
+    ) -> dict[str, tuple[int, float]]:
+        """kind -> (number of calls, cost) of the AI costs not tied to a clip."""
+        sql = "SELECT kind, COUNT(*) AS n, COALESCE(SUM(cost_usd), 0) AS cost FROM extra_costs"
+        params: list[Any] = []
+        if start_utc is not None:
+            sql += " WHERE created_at >= ?"
+            params.append(to_iso(start_utc))
+        sql += " GROUP BY kind"
+        return {
+            str(r["kind"]): (int(r["n"]), float(r["cost"])) for r in self._conn.execute(sql, params)
+        }
+
     def add_extra_cost(self, kind: str, cost_usd: float, now: datetime) -> None:
         self._conn.execute(
             "INSERT INTO extra_costs (created_at, kind, cost_usd) VALUES (?, ?, ?)",

@@ -93,8 +93,9 @@ flowchart LR
 
 The app is a web page installed on the home screen from Chrome (a "PWA"): it looks
 and behaves like an app. It shows the clips by day with their descriptions, plays and
-downloads videos, searches ("🔍" by words, "✨ Chiedi" with a question), lets each
-person rate descriptions (👍/👎), and receives the notifications.
+downloads videos, searches ("🔍" by words, "✨ Chiedi" with a question: it answers
+in a few sentences and groups the matching clips by day, inside or outside the house),
+lets each person rate descriptions (👍/👎), and receives the notifications.
 
 ## What happens when a camera sees something
 
@@ -147,7 +148,8 @@ turn it off in Diagnostica).
 ## What leaves the house
 
 - Clips (video only, no audio) go to Google Gemini when the gaming PC cannot describe
-  them; questions typed in "✨ Chiedi" go to Gemini too (only the question).
+  them; with "✨ Chiedi" the question and then the text of the matching descriptions
+  (never videos) go to Gemini to write the answer.
 - Notifications go through Google's push service, encrypted.
 - The app pages go through Cloudflare when opened from outside.
 - A heartbeat goes to healthchecks.io every 5 minutes.
@@ -156,7 +158,8 @@ turn it off in Diagnostica).
 ## Costs
 
 - Gemini: a few dollars a month at most, prepaid; the app shows the remaining credit
-  and warns below $1. Diagnostica shows the spend per model.
+  and warns below $1. Diagnostica shows the spend per model and of the "✨ Chiedi"
+  questions (about $0.001 each, at most 50 a day).
 - Domain (casabk.stream): about $11 a year. Cloudflare, push notifications and
   healthchecks.io: free plans.
 - Electricity of the Pi: a few watts.
@@ -228,7 +231,7 @@ blink-video-descriptions/
 | `disk.py` | SSD and drive space, with alerts |
 | `health.py` | alerts for silent failures (AI failing, drive not read, no clips, watchdog off) |
 | `digest.py` | the 21:30 summary |
-| `nlsearch.py` | "✨ Chiedi": turns a question into search filters with Flash-Lite |
+| `nlsearch.py` | "✨ Chiedi": question to filters, free day-by-day summary, written answer (Flash-Lite) |
 | `evaluation.py` | scores models against labels (Phase 0a; also reads the ratings CSV) |
 | `cleanup.py`, `watchdog.py`, `report.py`, `service.py` | the programs listed above |
 | `web/app.py` | every page and API of the app (timeline, clip, search, Diagnostica, login) |

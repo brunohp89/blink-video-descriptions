@@ -120,6 +120,26 @@ class Interpretation:
     cost_usd: float
 
 
+@dataclass(frozen=True)
+class Answer:
+    text: str
+    cost_usd: float
+
+
+ANSWER_PROMPT = """\
+You answer a question about home security camera clips, in Italian, using ONLY the
+list of clips given (one per line: local date and time, camera, where the people were,
+description). Rules:
+- 2 to 6 short sentences, plain text, no Markdown, no preamble.
+- Group by day (e.g. "Il 5 dicembre ..."), say whether it was inside the house or
+  outside, give the times when useful, and the number of clips.
+- Never invent clips, people, places or days that are not in the list; if the list
+  does not answer the question, say so in one sentence.
+"""
+
+MAX_ANSWER_CLIPS = 80
+
+
 class InterpretError(RuntimeError):
     """The question could not be turned into filters."""
 
@@ -136,23 +156,22 @@ class GeminiInterpreter:
         self._types = types
         self._client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=20_000))
 
-    def __call__(self, question: str, today: date, cameras: Sequence[str]) -> Interpretation:
+    def _generate(
+        self, system: str, text: str, json_output: bool, max_tokens: int
+    ) -> tuple[str, float]:
+        """One Flash-Lite call: (answer text, cost in USD)."""
         from google.genai import errors
 
         types = self._types
-        text = (
-            f"Oggi è {_WEEKDAYS[today.weekday()]} {today.isoformat()}. "
-            f"Camere: {', '.join(cameras) or 'nessuna'}.\nDomanda: {question}"
-        )
 
         def ask(minimal_thinking: bool) -> object:
             return self._client.models.generate_content(
                 model=self._config.model,
                 contents=text,
                 config=types.GenerateContentConfig(
-                    system_instruction=PROMPT,
-                    response_mime_type="application/json",
-                    max_output_tokens=600,
+                    system_instruction=system,
+                    response_mime_type="application/json" if json_output else None,
+                    max_output_tokens=max_tokens,
                     thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel.MINIMAL)
                     if minimal_thinking
                     else None,
@@ -175,7 +194,22 @@ class GeminiInterpreter:
                 (meta.prompt_token_count or 0) * self._config.price_input_per_mtok
                 + output * self._config.price_output_per_mtok
             ) / 1_000_000
-        answer = response.text or ""  # type: ignore[attr-defined]
+        return response.text or "", cost  # type: ignore[attr-defined]
+
+    def answer(self, question: str, clips: Sequence[str]) -> Answer:
+        """An articulated Italian answer written only from the matching descriptions."""
+        text = f"Domanda: {question}\n\nClip trovate ({len(clips)}):\n" + "\n".join(clips)
+        answer, cost = self._generate(ANSWER_PROMPT, text, json_output=False, max_tokens=700)
+        if not answer.strip():
+            raise InterpretError("empty answer")
+        return Answer(answer.strip(), cost)
+
+    def __call__(self, question: str, today: date, cameras: Sequence[str]) -> Interpretation:
+        text = (
+            f"Oggi è {_WEEKDAYS[today.weekday()]} {today.isoformat()}. "
+            f"Camere: {', '.join(cameras) or 'nessuna'}.\nDomanda: {question}"
+        )
+        answer, cost = self._generate(PROMPT, text, json_output=True, max_tokens=600)
         try:
             filters = parse_answer(answer)
         except (ValueError, ValidationError) as exc:
@@ -240,6 +274,54 @@ def apply_filters(
         if len(out) >= limit:
             break
     return out
+
+
+_MONTHS = [
+    "gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno",
+    "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre",
+]  # fmt: skip
+
+
+def where(view: ClipView) -> str:
+    """Where the people of a clip were: "dentro casa", "fuori", "dentro e fuori" or ""."""
+    desc = view.description or {}
+    inside = bool(desc.get("people_indoor_visible"))
+    outside = bool(desc.get("people_count"))
+    if inside and outside:
+        return "dentro e fuori"
+    return "dentro casa" if inside else "fuori" if outside else ""
+
+
+def summary_by_day(views: Sequence[ClipView], tz: tzinfo) -> list[tuple[str, list[str]]]:
+    """Free, exact summary: (where, ["5 dicembre (2 clip)", ...]) groups, from the data."""
+    groups: dict[str, dict[date, int]] = {}
+    for view in views:
+        day = view.recorded_at_utc.astimezone(tz).date()
+        counts = groups.setdefault(where(view), {})
+        counts[day] = counts.get(day, 0) + 1
+    order = ["dentro casa", "fuori", "dentro e fuori", ""]
+    out = []
+    for key in order:
+        if key not in groups:
+            continue
+        days = [
+            f"{d.day} {_MONTHS[d.month - 1]}" + (f" ({n} clip)" if n > 1 else "")
+            for d, n in sorted(groups[key].items())
+        ]
+        out.append((key, days))
+    return out
+
+
+def answer_lines(views: Sequence[ClipView], tz: tzinfo) -> list[str]:
+    """One text line per clip for the answer model (oldest first, capped)."""
+    lines = []
+    for view in sorted(views, key=lambda v: v.recorded_at_utc)[-MAX_ANSWER_CLIPS:]:
+        local = view.recorded_at_utc.astimezone(tz)
+        place = where(view) or "nessuna persona"
+        lines.append(
+            f"- {local:%Y-%m-%d %H:%M} {view.camera or 'camera'} [{place}] {view.summary or ''}"
+        )
+    return lines
 
 
 def describe_filters(filters: SearchFilters) -> str:

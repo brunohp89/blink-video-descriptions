@@ -241,6 +241,7 @@ Round 3 (2026-12-06, same 70 clips, new prompt rules, vehicles relabelled):
 - Chain with escalation only on quiet clips missed both tampering clips with the PC off (Flash-Lite said "person inside", not quiet). Switched to escalating every answer that would not notify: PC on 0.94/0.98 notify, $3.15/month, 28/70 to the cloud; PC off 0.96/0.96, $4.32/month.
 - **Prompt change (decided 2026-12-09):** in production the prompt's explicit mention of outdoor plugs primed the models: a Deck clip with a plug permanently in the outlet next to the glass door was described as "a person leans out to plug in". Tampering with plugs and lights is not a concern (the deck outlet only feeds lights); intruders are. The doorway rule no longer names plugs, fixed scene items (outlets with a plug in, cables, lamps) are not events unless a hand is clearly on them, and "unusual" now means intruder-like behaviour (trying doors or windows, looking in, lingering at night, climbing, taking items, covering or moving the camera). Not re-evaluated on the Phase 0a set, by choice.
 - **Empty clips and presence (decided 2026-12-09):** with someone home and outside the evening/night window, an empty clip stops at Flash-Lite instead of going on to Hydrogen (same logic as people seen only inside). The free local model always hands these clips on to Flash-Lite: the costly step to save is Flash-Lite to Hydrogen. At night or with nobody home empty clips still escalate. The feedback ratings will show whether Hydrogen was finding things on those clips.
+- **Questions answered in natural language (decided 2026-12-10):** a tiny model on the Pi 4 was ruled out (published figures: about 3-5 tokens/s for 0.6-1B models, weak Italian, CPU contention with the ingest). "✨ Chiedi" instead turns the question into filters (Flash-Lite), selects the clips locally, shows a free day-by-day summary (inside/outside) and has Flash-Lite write a short answer from the matching descriptions only (text, max 80). The gaming PC is not used because the web app no longer holds its keys. About $0.001 per question, tracked in Diagnostica.
 - Species still unreliable: the household terrier was called cat and coyote by Hydrogen and cat by Flash-Lite. Added `household:` pet description to the prompt; species labels needed to measure it.
 - Gemini runs at temperature 1.0: differences of 1-3 clips between rounds are within run-to-run noise.
 
@@ -291,7 +292,8 @@ Original 0b plan:
 
 **Status (2026-12-10).** Phases 0a, 0b and 1 are done; the system runs in production
 on the Pi since 2026-12-09. Phase 2 and 3 features shipped: PWA with timeline,
-filters, download, keyword and natural-language search, feedback per person;
+filters, download, keyword search and natural-language questions answered in
+Italian with a day-by-day summary (Flash-Lite, costs tracked), feedback per person;
 presence from the phones on the Wi-Fi; notifications grouped per event; evening
 digest; weekly drive cleanup and space alerts; watchdog, health alerts and an
 external healthchecks.io heartbeat; security hardening after a white-box review.

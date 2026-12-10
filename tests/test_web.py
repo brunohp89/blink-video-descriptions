@@ -299,9 +299,9 @@ def test_diagnostics_count_clips_by_recording_day(
     db.close()
     _login(client)
     today = client.get("/diagnostica?periodo=oggi").text
-    assert '<th class="num">2</th>' in today and "gemini-4-hydrogen" not in today
+    assert '<th class="num">2 clip</th>' in today and "gemini-4-hydrogen" not in today
     always = client.get("/diagnostica?periodo=tutto").text
-    assert '<th class="num">3</th>' in always and "gemini-4-hydrogen" in always
+    assert '<th class="num">3 clip</th>' in always and "gemini-4-hydrogen" in always
     assert "spento o occupato): 1" in always
     assert "/static/app.css?v=" in always
 
@@ -848,3 +848,49 @@ def test_two_people_rate_and_copy(client: TestClient, tmp_path: Path) -> None:
     assert "<strong>Moglie</strong>: ✅ giusta" in page and 'data-copy-from="Moglie"' in page
     diag = client.get("/diagnostica?periodo=tutto").text
     assert "1 giuste su 2 valutate (50%)" in diag
+
+
+def test_ask_answer_summary_and_search_costs(
+    tmp_path: Path, synthetic_clip: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from collections.abc import Sequence
+    from datetime import date
+
+    from blink_describer.nlsearch import Answer, Interpretation, SearchFilters
+
+    monkeypatch.setenv("WEB_PASSWORD_HASH", _HASH)
+    monkeypatch.setenv("WEB_SESSION_SECRET", "s" * 48)
+    monkeypatch.setenv("WEB_VAPID_PRIVATE_KEY", PRIVATE)
+    config = _config(tmp_path)
+    db = Database(config.paths.db_path)
+    base = {"animals": [], "vehicles": [], "package": False, "unusual": False}
+    inside = {**base, "summary": "Un bambino gioca in salotto.", "people_count": 0,
+              "people_indoor_visible": 1}  # fmt: skip
+    outside = {**base, "summary": "Un bambino corre in giardino.", "people_count": 1,
+               "people_indoor_visible": 0}  # fmt: skip
+    _add(db, config, synthetic_clip, NOW - timedelta(days=2), inside, 1)
+    _add(db, config, synthetic_clip, NOW - timedelta(days=2, minutes=5), inside, 2)
+    _add(db, config, synthetic_clip, NOW - timedelta(hours=1), outside, 3)
+    db.close()
+    seen: list[Sequence[str]] = []
+
+    def interpret(question: str, today: date, cameras: object) -> Interpretation:
+        return Interpretation(SearchFilters(words=["bambin"]), 0.0002)
+
+    def write(question: str, lines: Sequence[str]) -> Answer:
+        seen.append(lines)
+        return Answer("Il 5 dicembre un bambino era in salotto; il 7 in giardino.", 0.0008)
+
+    app = create_app(config, now=lambda: NOW, interpreter=interpret, answerer=write)
+    with TestClient(app, base_url="https://blink.test") as c:
+        _login(c)
+        page = c.get("/cerca?q=quando+c%27era+un+bambino&ai=1").text
+        assert "Il 5 dicembre un bambino era in salotto" in page  # the written answer
+        assert "<strong>Dentro casa:</strong> 5 dicembre (2 clip)" in page  # free summary
+        assert "<strong>Fuori:</strong> 7 dicembre" in page
+        assert len(seen) == 1 and len(seen[0]) == 3
+        assert seen[0][0].startswith("- 2026-12-05") and "[dentro casa]" in seen[0][0]
+        keyword = c.get("/cerca?q=bambino").text  # keyword search: summary, no paid answer
+        assert "Dentro casa:" in keyword and len(seen) == 1
+        diag = c.get("/diagnostica?periodo=tutto").text
+        assert "Ricerche" in diag and "1 dom." in diag and "$0.001" in diag

@@ -51,8 +51,15 @@
           <td class="num">${{ "%.3f"|format(u.cost_usd) }}</td>
         </tr>
         {% endfor %}
+        {% if searches or search_cost %}
+        <tr>
+          <td>✨ Ricerche "Chiedi"<div class="muted small">domande e risposte, Flash-Lite</div></td>
+          <td class="num">{{ searches }} dom.</td>
+          <td class="num">${{ "%.3f"|format(search_cost) }}</td>
+        </tr>
+        {% endif %}
       </tbody>
-      <tfoot><tr><th>Totale</th><th class="num">{{ total_clips }}</th><th class="num">${{ "%.3f"|format(total_cost) }}</th></tr></tfoot>
+      <tfoot><tr><th>Totale</th><th class="num">{{ total_clips }} clip</th><th class="num">${{ "%.3f"|format(total_cost) }}</th></tr></tfoot>
     </table>
     <p class="muted small">
       Ogni clip è contata sul modello che ha scritto la descrizione finale; il costo include

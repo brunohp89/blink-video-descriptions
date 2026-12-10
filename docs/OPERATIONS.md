@@ -64,14 +64,28 @@ Each phone chooses whether it gets the digest (Diagnostica > **Notifiche su ques
 telefono**, shown only on a phone with notifications on); clip notifications and
 system alerts always go to every phone.
 
-## Natural-language search
+## Search and questions
 
-With a `search:` section in `config.yaml`, the Cerca tab shows **✨ Chiedi**: the
-question alone (no clip, no description) goes to Gemini Flash-Lite, which returns
-filters (dates, hours, cameras, animals, people, package, vehicles, suspicious,
-notified, words); the filtering runs locally. A fraction of a cent per question,
-counted in the month's spend. If the model is unreachable the page falls back to the
-keyword search.
+The **Cerca** tab has two buttons:
+
+- **🔍** searches the words in the descriptions (case and accents ignored, common
+  Italian words dropped). Free, on the Pi.
+- **✨ Chiedi** (needs a `search:` section in `config.yaml`) understands a question
+  ("quando c'era un bambino?", "volpi di notte la settimana scorsa"):
+  1. Flash-Lite turns the question alone into filters (dates, hours, cameras,
+     animals, people, package, vehicles, suspicious, notified, words);
+  2. the Pi finds the matching clips in its database;
+  3. a free summary groups them by day, inside or outside the house
+     ("Dentro casa: 5 dicembre (2 clip). Fuori: 7 dicembre");
+  4. with `search.answer: true`, Flash-Lite writes a short answer in Italian reading
+     only those descriptions (text, at most 80 clips), shown above the list with a
+     reminder to check the clips.
+
+  A question costs about $0.001 (both calls); at most `search.daily_limit` (50) a day,
+  then keyword search. The Diagnostica cost table shows the questions and their cost
+  for the period ("✨ Ricerche Chiedi"), and they count in the month's spend and the
+  credit estimate. If Gemini is unreachable the page falls back to keyword search.
+  The gaming PC is not used for this: the web app does not hold its keys.
 
 ## Pause the AI descriptions
 

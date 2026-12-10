@@ -34,12 +34,15 @@ from blink_describer.billing import estimate_balance
 from blink_describer.config import AppConfig, ConfigError, GeminiConfig
 from blink_describer.disk import Usage, image_usage, ssd_usage
 from blink_describer.nlsearch import (
+    Answer,
     GeminiInterpreter,
     Interpretation,
     InterpretError,
+    answer_lines,
     apply_filters,
     describe_filters,
     keywords,
+    summary_by_day,
 )
 from blink_describer.notifiers.base import Notification, NotifyError
 from blink_describer.notifiers.webpush import WebPushNotifier, public_key_from_private
@@ -372,6 +375,7 @@ def safe_next(target: str) -> str:
 
 
 Interpreter = Callable[[str, date, Sequence[str]], Interpretation]
+Answerer = Callable[[str, Sequence[str]], Answer]
 
 
 def build_interpreter(config: AppConfig) -> Interpreter | None:
@@ -394,6 +398,7 @@ def create_app(
     config: AppConfig,
     now: Callable[[], datetime] = utc_now,
     interpreter: Interpreter | None = None,
+    answerer: Answerer | None = None,
 ) -> FastAPI:
     web = config.web
     if web is None:
@@ -409,6 +414,11 @@ def create_app(
     people = list(web.people) or (list(config.presence.phones) if config.presence else [])
     all_logins = LoginLimiter(max_failures=20, base_block_s=300.0)
     ask = interpreter if interpreter is not None else build_interpreter(config)
+    write: Answerer | None = answerer
+    if write is None and isinstance(ask, GeminiInterpreter):
+        write = ask.answer
+    if config.search is None or not config.search.answer:
+        write = None
     templates = Jinja2Templates(directory=HERE / "templates")
     templates.env.globals.update(title=web.title, kinds=KINDS, asset_v=_asset_version())
 
@@ -613,6 +623,7 @@ def create_app(
         limit = 100
         understood: str | None = None
         ai_error: str | None = None
+        reply: str | None = None
         with database() as db:
             cameras = db.cameras()
             views: list[ClipView] = []
@@ -630,6 +641,13 @@ def create_app(
                 except InterpretError as exc:
                     logger.warning("natural-language search failed: %s", exc)
                     ai_error = "La ricerca AI non è disponibile ora: risultati per parole chiave."
+                if understood is not None and views and write is not None:
+                    try:
+                        written = write(query, answer_lines(views, tz))
+                        db.add_extra_cost("answer", written.cost_usd, now())
+                        reply = written.text
+                    except InterpretError as exc:
+                        logger.warning("search answer failed: %s", exc)
             if understood is None and terms:
                 views = db.search_clips(terms, camera or None, limit=limit)
 
@@ -651,6 +669,8 @@ def create_app(
                 "ai_ready": ask is not None,
                 "understood": understood,
                 "ai_error": ai_error,
+                "reply": reply,
+                "summary": summary_by_day(views, tz) if views else [],
             },
         )
 
@@ -708,6 +728,7 @@ def create_app(
         start = period_start(period, today, tz)
         with database() as db:
             usage = db.usage_by_model(start)
+            extras = db.extra_costs_summary(start)
             local_skipped = db.count_chain_note("unavailable", start)
             notified = db.notification_count(start)
             queue = db.queue_stats()
@@ -734,7 +755,9 @@ def create_app(
                 "period": period,
                 "rows": rows,
                 "total_clips": sum(u.clips for u in usage),
-                "total_cost": sum(u.cost_usd for u in usage),
+                "total_cost": sum(u.cost_usd for u in usage) + sum(c for _, c in extras.values()),
+                "searches": extras.get("search", (0, 0.0))[0],
+                "search_cost": sum(c for _, c in extras.values()),
                 "local_skipped": local_skipped,
                 "notified": notified,
                 "queue": queue,

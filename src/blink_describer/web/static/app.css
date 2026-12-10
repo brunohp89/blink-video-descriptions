@@ -131,3 +131,7 @@ a { color: inherit; text-decoration: none; }
 label.toggle-row { cursor: pointer; }
 .rating { display: grid; gap: 4px; padding: 6px 0; border-bottom: 1px solid var(--border); }
 .action.small { font-size: 13px; padding: 6px 10px; justify-self: start; }
+.answer { background: var(--card); border: 1px solid #7c3aed; border-radius: 12px; padding: 10px 12px; }
+.answer p { margin: 0 0 4px; }
+.summary-days { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 8px 12px; font-size: 14px; }
+.summary-days p { margin: 2px 0; }

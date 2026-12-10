@@ -12,7 +12,7 @@ Self-hosted pipeline for Blink cameras without a subscription. A Raspberry Pi 4 
 | 0b | USB gadget spike: Pi 4 + splitter + SM2 | **Done** (2026-12-10): all robustness tests passed; one SSD dropout on 12-08 (USB 2 cable, mitigated by the watchdog), then a clean 23 h run ([docs/PHASE0B.md](docs/PHASE0B.md)) |
 | 1 | MVP pipeline + web app with push | **Done**, in production since 2026-12-09 ([docs/PHASE1.md](docs/PHASE1.md), operations in [docs/OPERATIONS.md](docs/OPERATIONS.md)) |
 | 2 | Viewer PWA, retention | **Done**: timeline, filters, player, download, keyword search, feedback; drive cleanup weekly, archive kept (Google Drive backup: optional, not started) |
-| 3 | Rules, digest, NL search | **Done**: presence (phones on Wi-Fi), notifications grouped per event, evening digest, natural-language search (Flash-Lite), health alerts + healthchecks.io heartbeat. `/hint` from notif-control: dropped (2026-12-09) |
+| 3 | Rules, digest, NL search | **Done**: presence (phones on Wi-Fi), notifications grouped per event, evening digest, natural-language questions with a written answer and a day-by-day summary (Flash-Lite, costs tracked), health alerts + healthchecks.io heartbeat. `/hint` from notif-control: dropped (2026-12-09) |
 
 ## Layout
 
@@ -34,7 +34,7 @@ src/blink_describer/
   billing.py         # Gemini prepay balance estimate and alerts
   disk.py, health.py # space alerts; silent-failure alerts (AI, drive, clips, watchdog)
   digest.py          # evening summary push
-  nlsearch.py        # natural-language search: question -> filters (Flash-Lite)
+  nlsearch.py        # natural-language questions: filters, day-by-day summary, written answer
   cleanup.py         # weekly cleanup of the Sync Module's drive (root, gadget unbound)
   watchdog.py        # restarts stopped services, pushes outages, healthchecks.io heartbeat
   report.py          # one-command health report of the Pi
