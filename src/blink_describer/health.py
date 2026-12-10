@@ -8,7 +8,9 @@ Each problem is pushed once when it appears and once more when it clears:
   pipeline runs (image unreadable, mount errors);
 * ``no_clips``: no new clip on the drive for ``health.no_clips_hours`` (Sync Module
   offline, camera batteries, drive not written);
-* ``watchdog``: the watchdog timer has been inactive for an hour.
+* ``watchdog``: the watchdog timer has been inactive for an hour;
+* ``backup``: no Drive backup succeeded for ``backup.alert_after_days`` (only with a
+  ``backup:`` section).
 
 The current problems are kept in the ``health_problems`` setting: the watchdog reports
 them to the external heartbeat (healthchecks.io) and the daily digest lists them.
@@ -30,6 +32,7 @@ logger = logging.getLogger(__name__)
 
 PROBLEMS_KEY = "health_problems"
 INGEST_OK_KEY = "ingest_ok_at"
+BACKUP_OK_KEY = "backup_ok_at"  # written by blink_describer.backup
 CHECK_EVERY = timedelta(minutes=5)
 INGEST_STALE = timedelta(minutes=10)
 WATCHDOG_GRACE = timedelta(hours=1)
@@ -106,6 +109,21 @@ class HealthMonitor:
                 "fermo. Riattivalo con: sudo systemctl start blink-watchdog.timer",
                 WATCHDOG_GRACE,
             )
+        backup = self._config.backup
+        if backup is not None:
+            ok_raw = self._db.get_setting(BACKUP_OK_KEY)
+            last_backup = from_iso(ok_raw) if ok_raw else self._started
+            if now - last_backup > timedelta(days=backup.alert_after_days):
+                since = (
+                    f"dal {last_backup.astimezone(self._config.tz):%d/%m}"
+                    if ok_raw
+                    else "da quando il servizio è partito"
+                )
+                found["backup"] = (
+                    f"Nessun backup su Google Drive riuscito {since}: vedi Diagnostica e "
+                    "journalctl -u blink-backup.",
+                    timedelta(0),
+                )
         return found
 
     # --- alerts ----------------------------------------------------------------------
@@ -164,6 +182,7 @@ _TITLES = {
     "ingest": "chiavetta non letta",
     "no_clips": "nessuna clip nuova",
     "watchdog": "watchdog fermo",
+    "backup": "backup fermo",
 }
 
 

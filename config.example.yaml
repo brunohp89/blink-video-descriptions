@@ -220,6 +220,17 @@ storage:
   ssd_alert_percent: 85
   image_alert_percent: 90
 
+# Nightly encrypted backup to Google Drive (blink-backup.timer, 04:15) through an rclone
+# crypt remote: settings and secrets, the database, and the clips of the last clip_days
+# days. Setup and restore: docs/BACKUP.md. Remove the section to turn it off.
+backup:
+  remote: "blinkcrypt:"
+  keep_days: 30             # daily snapshots kept on Drive
+  clip_days: 30             # recent clips mirrored to Drive (0 = none)
+  min_free_gb: 2            # less free space on Drive: skip the clips, keep the rest
+  alert_after_days: 3       # push "backup fermo" after this long without a good backup
+  # bwlimit: "2M"           # cap the upload speed (first run copies 30 days of clips)
+
 phase0a:
   backends:
     - lmstudio_pc

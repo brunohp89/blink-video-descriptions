@@ -2,12 +2,13 @@
 # Operate the Blink services on the Pi. Install once:
 #   sudo install -m 755 /opt/blink-describer/deploy/blinkctl /usr/local/bin/blinkctl
 # Usage: blinkctl status | sudo blinkctl stop | sudo blinkctl start | sudo blinkctl restart | blinkctl logs
+#        sudo blinkctl backup (run the Google Drive backup now and show how it went)
 set -euo pipefail
 
 # Start order; stop runs it backwards. The watchdog timer goes down first and up last,
 # otherwise it would restart what you are stopping.
 CHAIN=(blink-gadget.service blink-describer.service blink-web.service)
-SHOWN=(mnt-ssd.mount "${CHAIN[@]}" blink-watchdog.timer blink-cleanup.timer cloudflared.service)
+SHOWN=(mnt-ssd.mount "${CHAIN[@]}" blink-watchdog.timer blink-cleanup.timer blink-backup.timer cloudflared.service)
 
 need_root() {
   if [[ $EUID -ne 0 ]]; then
@@ -22,7 +23,7 @@ case "${1:-status}" in
       printf '%-26s %s\n' "$unit" "$(systemctl is-active "$unit" || true)"
     done
     echo
-    systemctl list-timers blink-watchdog.timer blink-cleanup.timer --no-pager | head -3
+    systemctl list-timers blink-watchdog.timer blink-cleanup.timer blink-backup.timer --no-pager | head -4
     ;;
   stop)
     need_root stop
@@ -41,11 +42,17 @@ case "${1:-status}" in
     "$0" stop
     "$0" start
     ;;
+  backup)
+    need_root backup
+    echo "Backup running (the first one can take a while with the clips)..."
+    systemctl start blink-backup.service || true
+    journalctl -u blink-backup.service -n 15 --no-pager -o cat
+    ;;
   logs)
     exec journalctl -f -u blink-describer -u blink-web -u blink-watchdog -u blink-gadget
     ;;
   *)
-    echo "Usage: blinkctl status|stop|start|restart|logs" >&2
+    echo "Usage: blinkctl status|stop|start|restart|logs|backup" >&2
     exit 2
     ;;
 esac

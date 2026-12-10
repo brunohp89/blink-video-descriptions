@@ -47,6 +47,12 @@ sudo /opt/blink-describer/.venv/bin/python -m blink_describer.cleanup --dry-run 
 Run it now for real with `sudo systemctl start blink-cleanup.service` and check
 `journalctl -u blink-cleanup -n 30`.
 
+## Backup
+
+Every night at 04:15 an encrypted backup goes to Google Drive: settings and secrets,
+the database, the clips of the last 30 days (`docs/BACKUP.md`: setup, check, restore).
+Diagnostica shows the last run; `sudo blinkctl backup` runs one now and shows the log.
+
 ## Search
 
 The **Cerca** tab searches the descriptions of every clip (all words must match; case
@@ -127,6 +133,7 @@ for `evaluation.load_labels` and future prompt or model comparisons.
 | drive not read for 10 min | "Problema: chiavetta non letta" |
 | no new clip for 24 h (Sync Module, camera batteries) | "Problema: nessuna clip nuova" |
 | watchdog timer off for 1 h | "Problema: watchdog fermo" |
+| no Google Drive backup for 3 days (token expired, Drive full, no internet) | "Problema: backup fermo" |
 | Gemini credit low or exhausted, SSD/drive almost full, cleanup failed | dedicated pushes |
 | **Pi off, frozen or without internet** | healthchecks.io (email/Telegram): the watchdog pings it every 5 min, or its `/fail` address with the problems above; no ping within the grace time = alert |
 
@@ -184,3 +191,5 @@ sudo systemctl daemon-reload
 sudo systemctl enable blink-gadget blink-describer blink-web blink-watchdog.timer blink-cleanup.timer
 sudo blinkctl restart
 ```
+
+`blink-backup.timer` is enabled only after the rclone setup in `docs/BACKUP.md`.

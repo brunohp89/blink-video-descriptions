@@ -169,6 +169,16 @@
         {% else %}⚠️ non riuscita: {{ cleanup.message }}{% endif %}
       {% else %}<br>Non ancora eseguita.{% endif %}
     </p>
+    {% if backup_on %}
+    <p class="muted small">
+      Backup cifrato su Google Drive: ogni notte impostazioni, chiavi e database{% if backup_cfg_clip_days %}, più le clip degli ultimi {{ backup_cfg_clip_days }} giorni{% endif %}.
+      {% if backup %}<br>Ultimo: {{ backup.local.strftime("%d/%m %H:%M") }} ·
+        {% if backup.status == "done" %}riuscito ({{ backup.files }} file, database {{ backup.db_mb }} MB, {{ "%.0f"|format(backup.duration_s) }} s){% if backup.missing %} · non trovati: {{ backup.missing|join(", ") }}{% endif %}
+        {% elif backup.status == "partial" %}⚠️ solo impostazioni e database: {{ backup.message }}
+        {% else %}⚠️ non riuscito: {{ backup.message }}{% endif %}
+      {% else %}<br>Non ancora eseguito.{% endif %}
+    </p>
+    {% endif %}
   </section>
 
   <section class="panel">

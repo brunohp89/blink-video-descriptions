@@ -769,6 +769,7 @@ def create_app(
             feedback = feedback_summary(db, start)
             image = image_usage(db)
             cleanup_raw = db.get_setting("cleanup_last")
+            backup_raw = db.get_setting("backup_last")
         rows = [
             (model_label(u.provider, u.model) or "Non analizzate (pausa o clip ravvicinate)", u)
             for u in usage
@@ -800,6 +801,9 @@ def create_app(
                 "feedback": feedback,
                 "space": space_rows(ssd_usage(config.paths.data_dir), image),
                 "cleanup": cleanup_view(cleanup_raw),
+                "backup": cleanup_view(backup_raw) if config.backup else None,
+                "backup_on": config.backup is not None,
+                "backup_cfg_clip_days": config.backup.clip_days if config.backup else 0,
                 "keep_days": config.storage.keep_days,
                 "digest_at": config.digest.at.strftime("%H:%M")
                 if config.digest.enabled

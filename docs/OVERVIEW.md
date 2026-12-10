@@ -79,6 +79,7 @@ flowchart LR
 | **Cloudflare connector** (`cloudflared`) | keeps a secure tunnel open to Cloudflare, so the app can be opened from anywhere without opening the router |
 | **Watchdog** (`blink-watchdog`) | every 15 seconds checks that the services run; restarts them if not, and tells us; every 5 minutes says "I am alive" to healthchecks.io |
 | **Weekly cleanup** (`blink-cleanup`) | Sunday at 03:30 removes from the pretend USB drive the clips older than 30 days, only if they are safely in the archive (the archive is never deleted) |
+| **Nightly backup** (`blink-backup`) | at 04:15 sends an encrypted copy of settings, secrets, database and the last 30 days of clips to Google Drive, so a dead SD card or SSD can be rebuilt |
 
 ### On the internet
 
@@ -87,6 +88,7 @@ flowchart LR
 | **Google Gemini** | describes clips when the gaming PC is not available, and double-checks unclear ones | the clip (video without audio) or a few frames; nothing else. Paid per use, prepaid credit |
 | **Cloudflare (Tunnel + Access)** | the safe door to open the app from outside the house: first an email code, then the app password | the traffic of the app pages (encrypted between phone and Cloudflare) |
 | **Google push service** | delivers the notifications to Android phones | an encrypted message it cannot read |
+| **Google Drive** | keeps the nightly backup | only encrypted files with encrypted names; rclone may see only the files it created |
 | **healthchecks.io** | sends an email if the Pi stops saying "I am alive" (power cut, crash, no internet) | only the time of each "I am alive" and, when there is a problem, a one-line reason |
 
 ### On the phones
@@ -153,7 +155,9 @@ turn it off in Diagnostica).
 - Notifications go through Google's push service, encrypted.
 - The app pages go through Cloudflare when opened from outside.
 - A heartbeat goes to healthchecks.io every 5 minutes.
-- Everything else (all videos, descriptions, ratings) stays on the SSD at home.
+- The nightly backup goes to Google Drive, encrypted on the Pi before it leaves.
+- Everything else (the full archive of videos, descriptions, ratings) stays on the SSD
+  at home.
 
 ## Costs
 
@@ -205,6 +209,7 @@ blink-video-descriptions/
 | `python -m blink_describer.gadget up/down` | `blink-gadget` service (Pi, root) | the pretend USB drive |
 | `python -m blink_describer.watchdog` | `blink-watchdog` timer, every 15 s (Pi, root) | restarts stopped services, outage alerts, heartbeat |
 | `python -m blink_describer.cleanup` | `blink-cleanup` timer, Sunday 03:30 (Pi, root) | weekly cleanup of the pretend USB drive |
+| `python -m blink_describer.backup` | `blink-backup` timer, every night 04:15 (Pi, root) | encrypted backup to Google Drive (rclone) |
 | `python -m blink_describer.report` | by hand (Pi) | one-page health report |
 | `python -m blink_describer.gpu_agent` | Task Scheduler (gaming PC) | tells the Pi whether the GPU is free |
 
@@ -229,11 +234,11 @@ blink-video-descriptions/
 | `notifiers/` | how notifications leave: `base.py` (common format), `webpush.py` (to the phones) |
 | `billing.py` | estimated Gemini credit and its alerts |
 | `disk.py` | SSD and drive space, with alerts |
-| `health.py` | alerts for silent failures (AI failing, drive not read, no clips, watchdog off) |
+| `health.py` | alerts for silent failures (AI failing, drive not read, no clips, watchdog off, backup stopped) |
 | `digest.py` | the 21:30 summary |
 | `nlsearch.py` | "✨ Chiedi": question to filters, free day-by-day summary, written answer (Flash-Lite) |
 | `evaluation.py` | scores models against labels (Phase 0a; also reads the ratings CSV) |
-| `cleanup.py`, `watchdog.py`, `report.py`, `service.py` | the programs listed above |
+| `cleanup.py`, `backup.py`, `watchdog.py`, `report.py`, `service.py` | the programs listed above |
 | `web/app.py` | every page and API of the app (timeline, clip, search, Diagnostica, login) |
 | `web/auth.py` | password check and login blocking |
 | `web/templates/` | the HTML of the pages (Jinja) |

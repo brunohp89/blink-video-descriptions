@@ -296,8 +296,11 @@ filters, download, keyword search and natural-language questions answered in
 Italian with a day-by-day summary (Flash-Lite, costs tracked), feedback per person;
 presence from the phones on the Wi-Fi; notifications grouped per event; evening
 digest; weekly drive cleanup and space alerts; watchdog, health alerts and an
-external healthchecks.io heartbeat; security hardening after a white-box review.
-Dropped: `/hint` from notif-control. Open: Google Drive backup (optional), a USB 3
+external healthchecks.io heartbeat; security hardening after a white-box review;
+nightly encrypted Google Drive backup (rclone crypt, `drive.file` scope, own client ID
+because rclone's shared one is retired in 2026; settings, secrets, database, last 30
+days of clips; `docs/BACKUP.md`).
+Dropped: `/hint` from notif-control. Open: a USB 3
 cable for the T7, using the collected feedback to tune prompts and the chain.
 Day-to-day operation: `docs/OPERATIONS.md`.
 

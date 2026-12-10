@@ -1,0 +1,11 @@
+[Unit]
+Description=Run the Blink backup to Google Drive every night at 04:15 (Pi local time)
+
+[Timer]
+OnCalendar=*-*-* 04:15:00
+RandomizedDelaySec=10min
+# Pi off at 04:15: run once at the next boot.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

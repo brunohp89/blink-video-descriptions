@@ -11,7 +11,7 @@ Self-hosted pipeline for Blink cameras without a subscription. A Raspberry Pi 4 
 | 0a | AI spike: local model (LM Studio) vs Gemini on real clips | **Done** (2026-12-07): chain Qwen3.5-9B > Flash-Lite > Hydrogen |
 | 0b | USB gadget spike: Pi 4 + splitter + SM2 | **Done** (2026-12-10): all robustness tests passed; one SSD dropout on 12-08 (USB 2 cable, mitigated by the watchdog), then a clean 23 h run ([docs/PHASE0B.md](docs/PHASE0B.md)) |
 | 1 | MVP pipeline + web app with push | **Done**, in production since 2026-12-09 ([docs/PHASE1.md](docs/PHASE1.md), operations in [docs/OPERATIONS.md](docs/OPERATIONS.md)) |
-| 2 | Viewer PWA, retention | **Done**: timeline, filters, player, download, keyword search, feedback; drive cleanup weekly, archive kept (Google Drive backup: optional, not started) |
+| 2 | Viewer PWA, retention | **Done**: timeline, filters, player, download, keyword search, feedback; drive cleanup weekly, archive kept, nightly encrypted Google Drive backup (`docs/BACKUP.md`) |
 | 3 | Rules, digest, NL search | **Done**: presence (phones on Wi-Fi), notifications grouped per event, evening digest, natural-language questions with a written answer and a day-by-day summary (Flash-Lite, costs tracked), health alerts + healthchecks.io heartbeat. `/hint` from notif-control: dropped (2026-12-09) |
 
 ## Layout
@@ -36,6 +36,7 @@ src/blink_describer/
   digest.py          # evening summary push
   nlsearch.py        # natural-language questions: filters, day-by-day summary, written answer
   cleanup.py         # weekly cleanup of the Sync Module's drive (root, gadget unbound)
+  backup.py          # nightly encrypted backup to Google Drive (rclone crypt)
   watchdog.py        # restarts stopped services, pushes outages, healthchecks.io heartbeat
   report.py          # one-command health report of the Pi
   gpu_agent.py       # on the gaming PC: GPU load and games running (Task Scheduler)

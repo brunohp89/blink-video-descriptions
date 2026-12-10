@@ -240,6 +240,51 @@ class HealthConfig(_StrictModel):
     heartbeat_url_env: str = "HEALTHCHECK_URL"
 
 
+DEFAULT_BACKUP_FILES = [
+    "/opt/blink-describer/config.yaml",
+    "/opt/blink-describer/.env",
+    "/opt/blink-describer/web.env",
+    "/etc/systemd/system/cloudflared.service",
+    "/etc/cloudflared",
+    "/etc/systemd/system/blink-*",
+    "/etc/systemd/journald.conf.d",
+    "/etc/NetworkManager/system-connections",
+    "/etc/fstab",
+    "/etc/hostname",
+    "/boot/firmware/config.txt",
+    "/boot/firmware/cmdline.txt",
+]
+
+
+class BackupConfig(_StrictModel):
+    """Daily encrypted backup to Google Drive through rclone (``blink-backup.timer``).
+
+    Every night a snapshot (the settings and secrets in ``files``, and a consistent copy
+    of the database) goes to ``<remote>snapshots/<date>/``; snapshots older than
+    ``keep_days`` are removed. The clips of the last ``clip_days`` days are mirrored to
+    ``<remote>clips/`` (0 = no clips); older ones are removed from Drive, never from the
+    SSD. ``remote`` should be an rclone *crypt* remote: Google sees only encrypted data.
+    """
+
+    remote: str = "blinkcrypt:"
+    files: list[str] = Field(default_factory=lambda: list(DEFAULT_BACKUP_FILES))
+    keep_days: int = Field(default=30, ge=1)
+    clip_days: int = Field(default=30, ge=0)
+    # Clips are skipped (settings and database still go) when Drive has less free space.
+    min_free_gb: float = Field(default=2.0, ge=0)
+    alert_after_days: int = Field(default=3, ge=1)
+    bwlimit: str | None = None  # rclone --bwlimit, e.g. "2M" to spare the home upload
+    staging_dir: Path = Path("/mnt/ssd/blink-backup")  # root only: holds secrets briefly
+    rclone: str = "rclone"
+
+    @field_validator("remote")
+    @classmethod
+    def _remote(cls, value: str) -> str:
+        if ":" not in value:
+            raise ValueError('an rclone remote such as "blinkcrypt:"')
+        return value if value.endswith((":", "/")) else value + "/"
+
+
 class DigestConfig(_StrictModel):
     """Evening push with the day in numbers (no model call, free)."""
 
@@ -338,6 +383,7 @@ class AppConfig(_StrictModel):
     storage: StorageConfig = Field(default_factory=StorageConfig)
     digest: DigestConfig = Field(default_factory=DigestConfig)
     health: HealthConfig = Field(default_factory=HealthConfig)
+    backup: BackupConfig | None = None
     search: SearchConfig | None = None
     web: WebConfig | None = None
     presence: PresenceConfig | None = None

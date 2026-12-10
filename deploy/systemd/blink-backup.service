@@ -1,0 +1,24 @@
+[Unit]
+Description=Blink nightly encrypted backup to Google Drive (settings, secrets, database, recent clips)
+RequiresMountsFor=/mnt/ssd
+Wants=network-online.target
+After=network-online.target blink-describer.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/blink-describer
+ExecStart=/opt/blink-describer/.venv/bin/python -m blink_describer.backup --config /opt/blink-describer/config.yaml
+# The first run uploads up to backup.clip_days of clips: give it time, at low priority
+# so the ingest and the web app keep their share of CPU and disk.
+TimeoutStartSec=4h
+Nice=10
+IOSchedulingClass=idle
+UMask=0077
+# Sandbox: reads the secrets (that is its job) but may only write its staging folder on
+# the SSD, the shared database (outcome) and the rclone config (Google refreshes the
+# token, rclone saves it there).
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/mnt/ssd -/root/.config/rclone -/root/.cache/rclone
+PrivateTmp=yes
+ProtectHome=read-only

@@ -989,3 +989,25 @@ def test_no_results_explained_and_italian_species(
         keyword = c.get("/cerca?q=giraffa").text  # keyword search explains too
         assert "Non ho trovato nessuna clip con «giraffa»." in keyword
         assert "Ho controllato 3 clip" in keyword
+
+
+def test_diagnostics_shows_last_backup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import json
+
+    monkeypatch.setenv("WEB_PASSWORD_HASH", _HASH)
+    monkeypatch.setenv("WEB_SESSION_SECRET", "s" * 48)
+    monkeypatch.setenv("WEB_VAPID_PRIVATE_KEY", PRIVATE)
+    config = _config(tmp_path)
+    db = Database(config.paths.db_path)
+    db.set_setting(
+        "backup_last",
+        json.dumps({"at": NOW.isoformat(), "status": "done", "message": "", "files": 14,
+                    "db_mb": 3.2, "duration_s": 42.0, "missing": ["/etc/cloudflared"]}),
+    )  # fmt: skip
+    db.close()
+    with TestClient(create_app(config, now=lambda: NOW), base_url="https://blink.test") as c:
+        _login(c)
+        page = c.get("/diagnostica").text
+    assert "Backup cifrato su Google Drive" in page and "clip degli ultimi 30 giorni" in page
+    assert "riuscito (14 file, database 3.2 MB, 42 s)" in page
+    assert "non trovati: /etc/cloudflared" in page
