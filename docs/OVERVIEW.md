@@ -242,7 +242,7 @@ blink-video-descriptions/
 | `digest.py` | the 21:30 summary |
 | `nlsearch.py` | "✨ Chiedi": question to filters, free day-by-day summary, written answer (Flash-Lite) |
 | `evaluation.py` | scores models against labels (Phase 0a; also reads the ratings CSV) |
-| `cleanup.py`, `backup.py`, `reboot.py`, `watchdog.py`, `report.py`, `service.py` | the programs listed above |
+| `cleanup.py`, `backup.py`, `reboot.py`, `fullupgrade.py`, `watchdog.py`, `report.py`, `service.py` | the programs listed above |
 | `web/app.py` | every page and API of the app (timeline, clip, search, Diagnostica, login) |
 | `web/auth.py` | password check and login blocking |
 | `web/templates/` | the HTML of the pages (Jinja) |

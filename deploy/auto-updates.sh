@@ -2,8 +2,9 @@
 # Turn on automatic security updates (Debian security repository) on the Pi. Idempotent.
 #   sudo bash deploy/auto-updates.sh
 # unattended-upgrades never reboots by itself here: blink-reboot.timer does it at 05:10,
-# at a quiet moment and with a notification, when an update needs it. Kernel and
-# firmware (Raspberry Pi repository) stay manual: sudo apt update && sudo apt full-upgrade.
+# at a quiet moment and with a notification, when an update needs it. Everything else
+# (kernel and firmware from the Raspberry Pi repository, cloudflared, NordVPN,
+# TeamViewer) comes from blink-full-upgrade.timer, once a month.
 set -euo pipefail
 
 if [[ $EUID -ne 0 ]]; then echo "Run with sudo." >&2; exit 1; fi

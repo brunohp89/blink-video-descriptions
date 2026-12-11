@@ -5,7 +5,7 @@ update, typically the kernel or the firmware, only takes effect after a reboot. 
 night at 05:10, after the backup and the Sunday cleanup:
 
 1. no file: nothing to do (most nights);
-2. backup or cleanup still running: try again the next night;
+2. backup, cleanup or an update still running: try again the next night;
 3. wait for a quiet moment (no new clip for ``storage.quiet_min``, at most
    ``storage.max_wait_min``), as the cleanup does: the Sync Module has no drive while
    the Pi restarts, and the clips of those 1-2 minutes are lost;
@@ -38,7 +38,13 @@ logger = logging.getLogger("blink_describer.reboot")
 
 REQUIRED = Path("/run/reboot-required")
 PACKAGES = Path("/run/reboot-required.pkgs")
-BUSY_UNITS = ("blink-backup.service", "blink-cleanup.service")
+# Never reboot while these run: an update cut halfway can leave the system broken.
+BUSY_UNITS = (
+    "blink-backup.service",
+    "blink-cleanup.service",
+    "blink-full-upgrade.service",
+    "apt-daily-upgrade.service",
+)
 SETTING = "reboot_last"
 
 

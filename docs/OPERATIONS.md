@@ -267,9 +267,21 @@ waiting. Alerts: "aggiornamenti fermi" when they have not run for
 `health.pi_updates_max_days` (7), "riavvio in attesa" when the nightly reboot kept
 being put off for `health.pi_reboot_pending_days` (3).
 
-Kernel and firmware come from the Raspberry Pi repository, which the default
-`unattended-upgrades` setup does not cover: once a month run
-`sudo apt update && sudo apt full-upgrade`; the timer reboots the next night if needed.
+Everything else (kernel and firmware from the Raspberry Pi repository, cloudflared,
+NordVPN, TeamViewer) comes from `blink-full-upgrade.timer`: the first Sunday of the
+month at 04:30 it does the equivalent of `sudo apt update && sudo apt full-upgrade`,
+without questions (changed configuration files keep the local version), pushes
+"Aggiornamento mensile" with the packages (system alert) or what failed, and records
+it in Diagnostica > Raspberry Pi. When the kernel or firmware changed,
+`blink-reboot.timer` reboots at 05:10 the same night. The reboot never starts while
+this or the daily `unattended-upgrades` is running. See what it would do:
+`sudo /opt/blink-describer/.venv/bin/python -m blink_describer.fullupgrade --dry-run`.
+Turn it on once:
+
+```bash
+sudo cp /opt/blink-describer/deploy/systemd/blink-full-upgrade.* /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now blink-full-upgrade.timer
+```
 
 ## Stop and start
 
@@ -307,4 +319,5 @@ sudo blinkctl restart
 ```
 
 `blink-backup.timer` is enabled only after the rclone setup in `docs/BACKUP.md`;
-`blink-reboot.timer` with `sudo systemctl enable --now blink-reboot.timer`.
+`blink-reboot.timer` and `blink-full-upgrade.timer` with
+`sudo systemctl enable --now <timer>`.

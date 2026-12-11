@@ -66,6 +66,9 @@ def test_waits_for_backup_and_for_a_quiet_moment(tmp_path: Path) -> None:
     (tmp_path / "reboot-required").write_text("")
     rebooter, _, _, reboots = _rebooter(tmp_path, busy={"blink-backup.service"})
     assert rebooter.run() == "busy" and reboots == []
+    for updating in ("blink-full-upgrade.service", "apt-daily-upgrade.service"):
+        rebooter, _, _, reboots = _rebooter(tmp_path, busy={updating})
+        assert rebooter.run() == "busy" and reboots == []  # never halfway through apt
 
     # A clip seen just now, and more keep coming: no quiet moment within 20 minutes.
     rebooter, db, _, reboots = _rebooter(tmp_path / "b", last_clip=NOW)

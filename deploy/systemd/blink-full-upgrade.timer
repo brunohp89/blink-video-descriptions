@@ -1,0 +1,12 @@
+[Unit]
+Description=Monthly full upgrade, first Sunday at 04:30 (Pi local time)
+
+[Timer]
+# After the Sunday cleanup (03:30) and while the backup (04:15) runs; blink-reboot.timer
+# at 05:10 then reboots the same night if the kernel or firmware changed.
+OnCalendar=Sun *-*-01..07 04:30:00
+# Pi off at that moment: run at the next boot instead of skipping a month.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

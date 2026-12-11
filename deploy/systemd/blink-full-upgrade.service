@@ -1,0 +1,15 @@
+[Unit]
+Description=Blink: monthly full upgrade of the Pi (apt update && apt full-upgrade)
+RequiresMountsFor=/mnt/ssd
+After=network-online.target blink-describer.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/blink-describer
+ExecStart=/opt/blink-describer/.venv/bin/python -m blink_describer.fullupgrade --config /opt/blink-describer/config.yaml --env-file /opt/blink-describer/.env
+# apt installs into the whole system: no ProtectSystem here, unlike the other units.
+# Low priority, so the clip pipeline keeps up meanwhile.
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=2h
