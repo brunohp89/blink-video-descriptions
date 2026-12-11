@@ -79,6 +79,7 @@ flowchart LR
 | **Cloudflare connector** (`cloudflared`) | keeps a secure tunnel open to Cloudflare, so the app can be opened from anywhere without opening the router |
 | **Watchdog** (`blink-watchdog`) | every 15 seconds checks that the services run; restarts them if not, and tells us; every 5 minutes says "I am alive" to healthchecks.io |
 | **Weekly cleanup** (`blink-cleanup`) | Sunday at 03:30 removes from the pretend USB drive the clips older than 30 days, only if they are safely in the archive (the archive is never deleted) |
+| **Reboot when needed** (`blink-reboot`) | at 05:10 reboots the Pi only if an installed update requires it, at a quiet moment, with a notification; most nights it does nothing |
 | **Nightly backup** (`blink-backup`) | at 04:15 sends an encrypted copy of settings, secrets, database and the last 30 days of clips to Google Drive, so a dead SD card or SSD can be rebuilt |
 
 ### On the internet
@@ -209,6 +210,7 @@ blink-video-descriptions/
 | `python -m blink_describer.gadget up/down` | `blink-gadget` service (Pi, root) | the pretend USB drive |
 | `python -m blink_describer.watchdog` | `blink-watchdog` timer, every 15 s (Pi, root) | restarts stopped services, outage alerts, heartbeat |
 | `python -m blink_describer.cleanup` | `blink-cleanup` timer, Sunday 03:30 (Pi, root) | weekly cleanup of the pretend USB drive |
+| `python -m blink_describer.reboot` | `blink-reboot` timer, every night 05:10 (Pi, root) | reboot only when an update requires it |
 | `python -m blink_describer.backup` | `blink-backup` timer, every night 04:15 (Pi, root) | encrypted backup to Google Drive (rclone) |
 | `python -m blink_describer.report` | by hand (Pi) | one-page health report |
 | `python -m blink_describer.gpu_agent` | Task Scheduler (gaming PC) | tells the Pi whether the GPU is free |
@@ -239,7 +241,7 @@ blink-video-descriptions/
 | `digest.py` | the 21:30 summary |
 | `nlsearch.py` | "✨ Chiedi": question to filters, free day-by-day summary, written answer (Flash-Lite) |
 | `evaluation.py` | scores models against labels (Phase 0a; also reads the ratings CSV) |
-| `cleanup.py`, `backup.py`, `watchdog.py`, `report.py`, `service.py` | the programs listed above |
+| `cleanup.py`, `backup.py`, `reboot.py`, `watchdog.py`, `report.py`, `service.py` | the programs listed above |
 | `web/app.py` | every page and API of the app (timeline, clip, search, Diagnostica, login) |
 | `web/auth.py` | password check and login blocking |
 | `web/templates/` | the HTML of the pages (Jinja) |

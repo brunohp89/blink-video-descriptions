@@ -38,6 +38,7 @@ src/blink_describer/
   cleanup.py         # weekly cleanup of the Sync Module's drive (root, gadget unbound)
   backup.py          # nightly encrypted backup to Google Drive (rclone crypt)
   pihealth.py        # Raspberry Pi health: power, heat, memory, SD card, disk errors
+  reboot.py          # reboot only when an update requires it, at a quiet moment
   watchdog.py        # restarts stopped services, pushes outages, healthchecks.io heartbeat
   report.py          # one-command health report of the Pi
   gpu_agent.py       # on the gaming PC: GPU load and games running (Task Scheduler)

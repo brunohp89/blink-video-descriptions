@@ -195,7 +195,7 @@
       <dt>Errori disco 24 h</dt><dd>{{ pi.storage_errors_24h }}{% if pi.usb_resets_24h %} · SSD ricollegato {{ pi.usb_resets_24h }} {{ "volta" if pi.usb_resets_24h == 1 else "volte" }}{% endif %}</dd>
     </dl>
     {% if pi.last_storage_error %}<p class="muted small">Ultimo errore: {{ pi.last_storage_error }}</p>{% endif %}
-    <p class="muted small">Aggiornato alle {{ pi.local.strftime("%H:%M") }}, ogni 5 minuti.</p>
+    <p class="muted small">Aggiornato alle {{ pi.local.strftime("%H:%M") }}, ogni 5 minuti.{% if reboot %}<br>Ultimo riavvio per aggiornamenti: {{ reboot.local.strftime("%d/%m %H:%M") }}{% if reboot.packages %} ({{ reboot.packages[:3]|join(", ") }}{% if reboot.packages|length > 3 %}…{% endif %}){% endif %}.{% endif %}</p>
     {% else %}
     <p class="muted">Dati non ancora disponibili.</p>
     {% endif %}

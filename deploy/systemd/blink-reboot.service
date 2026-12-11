@@ -1,0 +1,17 @@
+[Unit]
+Description=Blink: reboot the Pi only when an update requires it, at a quiet moment
+RequiresMountsFor=/mnt/ssd
+After=blink-describer.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/blink-describer
+ExecStart=/opt/blink-describer/.venv/bin/python -m blink_describer.reboot --config /opt/blink-describer/config.yaml --env-file /opt/blink-describer/.env
+# Waiting for a quiet moment can take up to storage.max_wait_min (20 min by default).
+TimeoutStartSec=45min
+UMask=0027
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/mnt/ssd
+PrivateTmp=yes
+ProtectHome=read-only

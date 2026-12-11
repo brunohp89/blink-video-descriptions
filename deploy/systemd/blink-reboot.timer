@@ -1,0 +1,10 @@
+[Unit]
+Description=Check every night at 05:10 whether an update needs a reboot (Pi local time)
+
+[Timer]
+# After the backup (04:15) and the Sunday cleanup (03:30); most nights it does nothing.
+OnCalendar=*-*-* 05:10:00
+Persistent=false
+
+[Install]
+WantedBy=timers.target

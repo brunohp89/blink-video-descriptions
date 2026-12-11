@@ -181,6 +181,34 @@ sudo cp deploy/systemd/*.service deploy/systemd/*.timer /etc/systemd/system/
 sudo systemctl daemon-reload && sudo blinkctl start
 ```
 
+## Updates and reboots
+
+The Pi is never rebooted on a schedule: every reboot takes the drive away from the Sync
+Module for 1-2 minutes (those clips are lost), and the watchdog already restarts
+stuck services. Two automatic reboots exist, both only when needed:
+
+- **frozen Pi**: the hardware watchdog (systemd `RuntimeWatchdogSec=1min`, on by
+  default in Raspberry Pi OS) reboots it if the kernel stops responding. Check:
+  `systemctl show -p RuntimeWatchdogUSec`;
+- **updates**: `blink-reboot.timer` checks every night at 05:10 (after backup and
+  cleanup) whether `/run/reboot-required` exists. Most nights it does nothing; when an
+  update needs a reboot it waits for a quiet moment, pushes "Riavvio del Raspberry Pi"
+  with the packages, and reboots. `sudo /opt/blink-describer/.venv/bin/python -m
+  blink_describer.reboot --dry-run` tells whether it would.
+
+Security updates install themselves with `unattended-upgrades` (Debian security
+repository; it never reboots by itself, the timer above does):
+
+```bash
+sudo apt update && sudo apt install -y unattended-upgrades
+sudo dpkg-reconfigure -plow unattended-upgrades   # answer Yes
+sudo unattended-upgrade --dry-run --debug 2>&1 | tail -20
+```
+
+Kernel and firmware come from the Raspberry Pi repository, which the default
+`unattended-upgrades` setup does not cover: once a month run
+`sudo apt update && sudo apt full-upgrade`; the timer reboots the next night if needed.
+
 ## Stop and start
 
 ```bash
@@ -216,4 +244,5 @@ sudo systemctl enable blink-gadget blink-describer blink-web blink-watchdog.time
 sudo blinkctl restart
 ```
 
-`blink-backup.timer` is enabled only after the rclone setup in `docs/BACKUP.md`.
+`blink-backup.timer` is enabled only after the rclone setup in `docs/BACKUP.md`;
+`blink-reboot.timer` with `sudo systemctl enable --now blink-reboot.timer`.

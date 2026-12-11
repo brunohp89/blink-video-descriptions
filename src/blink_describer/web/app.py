@@ -772,6 +772,7 @@ def create_app(
             cleanup_raw = db.get_setting("cleanup_last")
             backup_raw = db.get_setting("backup_last")
             pi_raw = db.get_setting("pi_status")
+            reboot_raw = db.get_setting("reboot_last")
         rows = [
             (model_label(u.provider, u.model) or "Non analizzate (pausa o clip ravvicinate)", u)
             for u in usage
@@ -807,6 +808,7 @@ def create_app(
                 "backup_on": config.backup is not None,
                 "pi": pi_view(pi_raw),
                 "pi_temp_warn": config.health.pi_temp_c,
+                "reboot": cleanup_view(reboot_raw),
                 "backup_cfg_clip_days": config.backup.clip_days if config.backup else 0,
                 "keep_days": config.storage.keep_days,
                 "digest_at": config.digest.at.strftime("%H:%M")
