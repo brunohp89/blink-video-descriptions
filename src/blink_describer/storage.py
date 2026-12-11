@@ -13,7 +13,7 @@ import sqlite3
 import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -138,6 +138,19 @@ CREATE TABLE IF NOT EXISTS extra_costs (
     cost_usd REAL NOT NULL
 );
 
+-- Logins to the web app, ok or wrong password (read by access.py). Address, country
+-- and Cloudflare Access account come from Cloudflare's headers. Kept 90 days.
+CREATE TABLE IF NOT EXISTS web_logins (
+    id INTEGER PRIMARY KEY,
+    created_at TEXT NOT NULL,
+    ok INTEGER NOT NULL,
+    ip TEXT NOT NULL,
+    country TEXT,
+    email TEXT,
+    agent TEXT
+);
+CREATE INDEX IF NOT EXISTS web_logins_at ON web_logins (created_at);
+
 -- Small key/value state (e.g. which balance snapshot already raised an alert).
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
@@ -197,6 +210,15 @@ class Job:
     clip_id: int
     kind: str
     attempts: int
+
+
+@dataclass(frozen=True)
+class WebLogin:
+    at: datetime
+    ok: bool
+    ip: str
+    country: str | None
+    email: str | None
 
 
 @dataclass(frozen=True)
@@ -775,6 +797,35 @@ class Database:
             "INSERT INTO extra_costs (created_at, kind, cost_usd) VALUES (?, ?, ?)",
             (to_iso(now), kind, cost_usd),
         )
+
+    def add_web_login(
+        self,
+        now: datetime,
+        ok: bool,
+        ip: str,
+        country: str | None = None,
+        email: str | None = None,
+        agent: str | None = None,
+    ) -> None:
+        self._conn.execute(
+            "DELETE FROM web_logins WHERE created_at < ?", (to_iso(now - timedelta(days=90)),)
+        )
+        self._conn.execute(
+            "INSERT INTO web_logins (created_at, ok, ip, country, email, agent)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (to_iso(now), int(ok), ip[:64], country, email, (agent or "")[:200] or None),
+        )
+
+    def web_logins(self, since: datetime) -> list[WebLogin]:
+        rows = self._conn.execute(
+            "SELECT created_at, ok, ip, country, email FROM web_logins"
+            " WHERE created_at >= ? ORDER BY created_at",
+            (to_iso(since),),
+        )
+        return [
+            WebLogin(from_iso(r["created_at"]), bool(r["ok"]), r["ip"], r["country"], r["email"])
+            for r in rows
+        ]
 
     # --- diagnostics -----------------------------------------------------------------
 

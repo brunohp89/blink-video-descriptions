@@ -238,6 +238,7 @@ blink-video-descriptions/
 | `disk.py` | SSD and drive space, with alerts |
 | `health.py` | alerts for silent failures (AI failing, drive not read, no clips, watchdog off, backup stopped, Pi problems) |
 | `pihealth.py` | the Raspberry Pi itself: power, temperature, memory, SD card, disk errors in the kernel log |
+| `access.py` | who gets in: SSH, TeamViewer and web app logins, open ports, alerts for new origins and repeated failures |
 | `digest.py` | the 21:30 summary |
 | `nlsearch.py` | "✨ Chiedi": question to filters, free day-by-day summary, written answer (Flash-Lite) |
 | `evaluation.py` | scores models against labels (Phase 0a; also reads the ratings CSV) |

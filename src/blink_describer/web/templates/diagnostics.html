@@ -202,6 +202,40 @@
     {% endif %}
   </section>
 
+  <section class="panel" id="accessi">
+    <h2>Accessi</h2>
+    {% if access %}
+    {% set f = access.failures %}
+    <dl class="details flush">
+      <dt>Connessi ora</dt><dd>{% for c in access.connected %}{{ c.label }} da {{ c.peer }}{% if c.network %} ({{ c.network }}){% endif %}{% if not loop.last %}<br>{% endif %}{% else %}nessuno{% endfor %}</dd>
+      <dt>Porte aperte</dt><dd>{% for p in access.listening %}{{ p.label }} ({{ p.port }}{% if not p.everywhere and p.only %}, solo {{ p.only }}{% endif %}){% if not loop.last %}, {% endif %}{% else %}nessuna{% endfor %}</dd>
+      <dt>SSH falliti</dt><dd>{% if not access.ssh_read %}n/d{% else %}{{ f.ssh_24h }} in 24 h · {{ f.ssh_7d }} in 7 giorni{% if f.ssh_24h %} ⚠️{% endif %}{% endif %}</dd>
+      <dt>Password app sbagliate</dt><dd>{{ f.web_24h }} in 24 h · {{ f.web_7d }} in 7 giorni{% if f.web_24h %} ⚠️{% endif %}</dd>
+    </dl>
+    {% if f.top %}
+    <p class="muted small">Tentativi falliti (7 giorni): {% for t in f.top %}{{ t.origin }}{% if t.network %} ({{ t.network }}){% endif %} {{ "SSH" if t.via == "ssh" else "app" }} ×{{ t.count }}{% if not loop.last %}, {% endif %}{% endfor %}</p>
+    {% endif %}
+    <h3 class="subhead">Ultimi accessi riusciti (7 giorni)</h3>
+    {% if access.logins %}
+    <ul class="access-list">
+      {% for l in access.logins %}
+      <li{% if l.new %} class="new"{% endif %}>
+        <strong>{% if l.local %}{{ l.local.strftime("%d/%m %H:%M") }}{% endif %} · {{ {"ssh": "SSH", "teamviewer": "TeamViewer", "web": "App"}[l.via] }}</strong>{% if l.new %} <span class="pill on">nuovo</span>{% endif %}<br>
+        {% if l.via == "ssh" %}{{ l.who }} con {{ l.detail }} da {{ l.origin }}{% if l.network %} ({{ l.network }}){% endif %}
+        {% elif l.via == "teamviewer" %}ID {{ l.origin }} ({{ l.who or "senza nome" }}) · {{ l.detail }}
+        {% else %}{{ l.origin }}{% if l.country %} ({{ l.country }}){% endif %}{% if l.who %} · {{ l.who }}{% endif %}{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="muted small">Nessuno.</p>
+    {% endif %}
+    <p class="muted small">Aggiornato alle {{ access.local.strftime("%H:%M") }}, ogni 5 minuti. Notifica per un accesso da un indirizzo, ID TeamViewer, paese o account mai visti, e per tentativi falliti ripetuti.{% if not access.teamviewer %} TeamViewer: log non trovato.{% endif %}</p>
+    {% else %}
+    <p class="muted">Dati non ancora disponibili.</p>
+    {% endif %}
+  </section>
+
   <section class="panel">
     <h2>Stato</h2>
     <dl class="details flush">

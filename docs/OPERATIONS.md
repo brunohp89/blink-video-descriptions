@@ -181,6 +181,26 @@ sudo cp deploy/systemd/*.service deploy/systemd/*.timer /etc/systemd/system/
 sudo systemctl daemon-reload && sudo blinkctl start
 ```
 
+## Who gets in (Diagnostica > Accessi)
+
+Every 5 minutes the pipeline (`access.py`, as root) reads who logged into the Pi in
+the last 7 days: SSH from the journal (`journalctl -u ssh`), TeamViewer from
+`/var/log/teamviewer*/Connections_incoming.txt`, the web app from its own
+`web_logins` table (address, country and Cloudflare Access account from Cloudflare's
+headers, trusted only from cloudflared on this Pi). The panel also lists the TCP ports
+open to the network and who is connected to them right now.
+
+Pushes (title "Nuovo accesso …" or "Tentativi …"), once per event:
+
+- a login from an SSH address, TeamViewer ID, country or Cloudflare account never seen
+  before (the panel marks it "nuovo" for 7 days);
+- `health.ssh_fail_alert` (5) failed SSH logins from one address in 24 hours;
+- `health.web_fail_alert` (3) wrong app passwords in 24 hours: whoever typed them got
+  past Cloudflare Access.
+
+On the first run whatever is already in the logs counts as known, without a push: check
+that list once by eye. `health.access_checks: false` turns all of it off.
+
 ## Updates and reboots
 
 The Pi is never rebooted on a schedule: every reboot takes the drive away from the Sync

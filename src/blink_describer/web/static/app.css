@@ -141,6 +141,10 @@ label.toggle-row { cursor: pointer; }
 .answer p { margin: 0 0 4px; }
 .summary-days { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 8px 12px; font-size: 14px; }
 .summary-days p { margin: 2px 0; }
+.subhead { margin: 12px 0 6px; font-size: 15px; }
+.access-list { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 6px; font-size: 14px; }
+.access-list li { padding: 6px 8px; border-radius: 8px; background: var(--bg); overflow-wrap: anywhere; }
+.access-list li.new { border-left: 3px solid var(--alert); }
 
 /* Swiping between tabs (app.js moves the blocks below the tabs with the finger). */
 body.swiping { overflow-x: hidden; }

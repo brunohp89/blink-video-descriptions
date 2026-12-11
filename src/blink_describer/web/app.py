@@ -488,6 +488,26 @@ def create_app(
             return request.headers.get("CF-Connecting-IP") or peer
         return peer
 
+    def record_login(request: Request, ok: bool) -> None:
+        """Keep the attempt for Diagnostica > Accessi (access.py reads them)."""
+        peer = request.client.host if request.client else ""
+        trusted = peer in ("127.0.0.1", "::1")  # headers only from cloudflared
+        headers = request.headers
+        country = (headers.get("CF-IPCountry") or "")[:8] if trusted else ""
+        email = (headers.get("Cf-Access-Authenticated-User-Email") or "")[:200] if trusted else ""
+        try:
+            with database() as db:
+                db.add_web_login(
+                    now(),
+                    ok,
+                    client_key(request),
+                    country=country or None,
+                    email=email or None,
+                    agent=headers.get("User-Agent"),
+                )
+        except Exception:  # never block a login because the log could not be written
+            logger.exception("recording the login failed")
+
     def local_today() -> date:
         return now().astimezone(tz).date()
 
@@ -553,6 +573,7 @@ def create_app(
             limiter.failure(key)
             all_logins.failure("*")  # also slows down guesses spread over many addresses
             logger.warning("failed login from %s", key)
+            record_login(request, ok=False)
             return templates.TemplateResponse(
                 request,
                 "login.html",
@@ -560,6 +581,7 @@ def create_app(
                 status_code=401,
             )
         limiter.success(key)
+        record_login(request, ok=True)
         request.session["auth"] = "ok"
         return RedirectResponse(safe_next(next), status_code=303)
 
@@ -772,6 +794,7 @@ def create_app(
             cleanup_raw = db.get_setting("cleanup_last")
             backup_raw = db.get_setting("backup_last")
             pi_raw = db.get_setting("pi_status")
+            access_raw = db.get_setting("access_status")
             reboot_raw = db.get_setting("reboot_last")
         rows = [
             (model_label(u.provider, u.model) or "Non analizzate (pausa o clip ravvicinate)", u)
@@ -807,6 +830,7 @@ def create_app(
                 "backup": cleanup_view(backup_raw) if config.backup else None,
                 "backup_on": config.backup is not None,
                 "pi": pi_view(pi_raw),
+                "access": access_view(access_raw),
                 "pi_temp_warn": config.health.pi_temp_c,
                 "reboot": cleanup_view(reboot_raw),
                 "backup_cfg_clip_days": config.backup.clip_days if config.backup else 0,
@@ -871,6 +895,19 @@ def create_app(
         data["flags"] = throttled_labels(flags if isinstance(flags, int) else None)
         for key in ("temp_min_24h", "temp_max_24h"):  # older snapshots lack them
             data.setdefault(key, None)
+        return data
+
+    def access_view(raw: str | None) -> dict[str, object] | None:
+        """The last access snapshot (access.py, every 5 min), times in local time."""
+        data = cleanup_view(raw)
+        if data is None:
+            return None
+        logins = data.get("logins")
+        for login in logins if isinstance(logins, list) else []:
+            try:
+                login["local"] = datetime.fromisoformat(str(login["at"])).astimezone(tz)
+            except (ValueError, KeyError, TypeError):
+                login["local"] = None
         return data
 
     def ai_quota_left(db: Database) -> bool:

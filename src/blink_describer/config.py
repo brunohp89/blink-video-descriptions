@@ -248,6 +248,10 @@ class HealthConfig(_StrictModel):
     pi_usb_resets_24h: int = Field(default=3, ge=1)  # SSD reconnections in 24 h
     pi_updates_max_days: int = Field(default=7, ge=2)  # automatic updates not run
     pi_reboot_pending_days: int = Field(default=3, ge=1)  # update waiting for a reboot
+    # Who gets into the Pi (access.py): SSH, TeamViewer and web app logins, open ports.
+    access_checks: bool = True
+    ssh_fail_alert: int = Field(default=5, ge=1)  # failed SSH logins from one address, 24 h
+    web_fail_alert: int = Field(default=3, ge=1)  # wrong app passwords in 24 h
 
     @model_validator(mode="after")
     def _critical_above_warning(self) -> Self:

@@ -20,6 +20,7 @@ from types import FrameType
 
 from dotenv import load_dotenv
 
+from blink_describer.access import read_system as read_access
 from blink_describer.config import AppConfig, ConfigError, load_config
 from blink_describer.describers.base import DescriberError
 from blink_describer.describers.factory import build_chain
@@ -110,6 +111,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     chain,
                     notifiers,
                     pi_status=system_reader(config.paths.data_dir),
+                    access_reader=read_access,
                 ).run(stop),
             )
         )

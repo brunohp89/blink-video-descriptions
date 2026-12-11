@@ -180,6 +180,23 @@ def test_media_outside_archive_is_refused(client: TestClient, tmp_path: Path) ->
     assert client.get("/media/clip/1").status_code == 404
 
 
+def test_logins_are_recorded(client: TestClient, tmp_path: Path) -> None:
+    spoofed = {"CF-IPCountry": "IT", "Cf-Access-Authenticated-User-Email": "x@example.com"}
+    client.post("/login", data={"password": "nope"}, headers=spoofed)
+    _login(client)
+    db = Database(_config(tmp_path).paths.db_path)
+    logins = db.web_logins(NOW - timedelta(days=1))
+    db.close()
+    # Not from cloudflared on this Pi: Cloudflare's headers are not trusted.
+    assert [(w.ok, w.ip, w.country, w.email) for w in logins] == [
+        (False, "testclient", None, None),
+        (True, "testclient", None, None),
+    ]
+    _login(client)
+    page = client.get("/diagnostica").text
+    assert 'id="accessi"' in page and "Dati non ancora disponibili" in page
+
+
 def test_login_rate_limit(client: TestClient) -> None:
     for _ in range(5):
         client.post("/login", data={"password": "nope"})
