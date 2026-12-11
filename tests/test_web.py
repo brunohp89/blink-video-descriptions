@@ -1035,6 +1035,7 @@ def test_diagnostics_shows_raspberry_pi(tmp_path: Path, monkeypatch: pytest.Monk
         _login(c)
         page = c.get("/diagnostica").text
     assert "<h2>Raspberry Pi</h2>" in page and "54 °C" in page
+    assert "°C · 24 h:" not in page  # older snapshot without the range
     assert "⚠️ sottotensione dal riavvio, rallentato dal riavvio" in page
     assert "Portable SSD T7: 480M (USB 2)" in page and "ricollegato 1 volta" in page
     assert "0.42 su 4 core" in page and "19.6 GB liberi" in page

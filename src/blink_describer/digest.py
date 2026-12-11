@@ -7,6 +7,7 @@ the worker; the tap opens that day's timeline.
 
 from __future__ import annotations
 
+import json
 import logging
 from collections import Counter
 from collections.abc import Callable, Sequence
@@ -82,7 +83,18 @@ def status_line(db: Database, day: str) -> str:
     outages = int(db.get_setting(f"outages:{day}") or 0)
     if outages:
         issues.insert(0, f"{outages} interruzion{'e' if outages == 1 else 'i'} (ripristinate)")
-    return "✅ Sistema OK." if not issues else "⚠️ Da controllare: " + "; ".join(issues)
+    line = "✅ Sistema OK." if not issues else "⚠️ Da controllare: " + "; ".join(issues)
+    return line + _pi_temperature(db)
+
+
+def _pi_temperature(db: Database) -> str:
+    """ " Raspberry Pi 48-63 °C." from the health monitor's last snapshot (24 h range)."""
+    try:
+        data = json.loads(db.get_setting("pi_status") or "{}")
+        low, high = float(data["temp_min_24h"]), float(data["temp_max_24h"])
+    except (ValueError, KeyError, TypeError):
+        return ""
+    return f" Raspberry Pi {low:.0f}-{high:.0f} °C."
 
 
 class DigestSender:

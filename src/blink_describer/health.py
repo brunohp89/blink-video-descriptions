@@ -28,7 +28,7 @@ from datetime import datetime, timedelta
 
 from blink_describer.config import AppConfig
 from blink_describer.notifiers.base import Notification, Notifier, NotifyError
-from blink_describer.pihealth import PI_TITLES, StatusReader, pi_problems
+from blink_describer.pihealth import PI_TITLES, PiStatus, StatusReader, pi_problems
 from blink_describer.storage import Database, from_iso, to_iso
 
 logger = logging.getLogger(__name__)
@@ -37,6 +37,7 @@ PROBLEMS_KEY = "health_problems"
 INGEST_OK_KEY = "ingest_ok_at"
 BACKUP_OK_KEY = "backup_ok_at"  # written by blink_describer.backup
 PI_STATUS_KEY = "pi_status"
+PI_TEMPS_KEY = "pi_temps"  # [[iso, °C], ...] of the last 24 h, one sample per check
 CHECK_EVERY = timedelta(minutes=5)
 INGEST_STALE = timedelta(minutes=10)
 WATCHDOG_GRACE = timedelta(hours=1)
@@ -121,6 +122,7 @@ class HealthMonitor:
             except Exception:  # a broken reading must not stop the other checks
                 logger.exception("reading the Pi status failed")
             else:
+                self._track_temperature(status, now)
                 data = {**status.to_dict(), "at": to_iso(now)}
                 self._db.set_setting(PI_STATUS_KEY, json.dumps(data))
                 found.update(pi_problems(status, cfg))
@@ -141,6 +143,22 @@ class HealthMonitor:
                     timedelta(0),
                 )
         return found
+
+    def _track_temperature(self, status: PiStatus, now: datetime) -> None:
+        """Keep 24 h of samples and put their min and max in the snapshot."""
+        try:
+            raw = json.loads(self._db.get_setting(PI_TEMPS_KEY) or "[]")
+            samples = [(str(t), float(v)) for t, v in raw] if isinstance(raw, list) else []
+        except (ValueError, TypeError):
+            samples = []
+        cutoff = now - timedelta(hours=24)
+        samples = [(t, v) for t, v in samples if from_iso(t) >= cutoff]
+        if status.temp_c is not None:
+            samples.append((to_iso(now), status.temp_c))
+        self._db.set_setting(PI_TEMPS_KEY, json.dumps(samples))
+        if samples:
+            values = [v for _, v in samples]
+            status.temp_min_24h, status.temp_max_24h = min(values), max(values)
 
     # --- alerts ----------------------------------------------------------------------
 

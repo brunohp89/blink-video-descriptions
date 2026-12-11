@@ -46,6 +46,8 @@ _USB_RESET = re.compile(r"usb \S+: reset .*USB device|uas_eh_\w+_handler", re.IG
 @dataclass
 class PiStatus:
     temp_c: float | None = None
+    temp_min_24h: float | None = None  # filled by the health monitor from its samples
+    temp_max_24h: float | None = None
     throttled: int | None = None
     mem_available_percent: float | None = None
     swap_used_mb: float | None = None
@@ -161,8 +163,7 @@ def read_throttled() -> int | None:
 def read_status(watched_mounts: list[str]) -> PiStatus:
     """A snapshot of the Pi's health (each reading is None when not available)."""
     status = PiStatus()
-    if (temp := _read(THERMAL)) and temp.strip().lstrip("-").isdigit():
-        status.temp_c = round(int(temp) / 1000, 1)
+    status.temp_c = read_temp()
     status.throttled = read_throttled()
     if meminfo := _read(Path("/proc/meminfo")):
         mem, swap = parse_meminfo(meminfo)
@@ -206,6 +207,14 @@ def pi_problems(status: PiStatus, cfg: HealthConfig) -> dict[str, Problem]:
         found["pi_power"] = (
             f"Alimentazione insufficiente ({when}): usa l'alimentatore ufficiale 5,1 V 3 A "
             "e un cavo corto; la sottotensione corrompe SD e SSD.",
+            timedelta(0),
+        )
+    if status.temp_c is not None and status.temp_c >= cfg.pi_temp_critical_c:
+        found["pi_heat_critical"] = (
+            f"Temperatura critica: {status.temp_c:.0f} °C "
+            f"(soglia {cfg.pi_temp_critical_c:.0f} °C). "
+            "Il Pi rallenta e rischia di bloccarsi: controlla subito ventola, case e che "
+            "non sia coperto o vicino a fonti di calore.",
             timedelta(0),
         )
     hot = status.temp_c is not None and status.temp_c >= cfg.pi_temp_c
@@ -253,6 +262,7 @@ def pi_problems(status: PiStatus, cfg: HealthConfig) -> dict[str, Problem]:
 PI_TITLES = {
     "pi_power": "alimentazione del Pi",
     "pi_heat": "Pi troppo caldo",
+    "pi_heat_critical": "temperatura critica del Pi",
     "pi_memory": "memoria del Pi",
     "pi_readonly": "disco in sola lettura",
     "pi_storage": "errori del disco",
@@ -260,6 +270,37 @@ PI_TITLES = {
 }
 
 StatusReader = Callable[[], PiStatus]
+
+
+def read_temp() -> float | None:
+    temp = _read(THERMAL)
+    if temp and temp.strip().lstrip("-").isdigit():
+        return round(int(temp) / 1000, 1)
+    out = _run(["vcgencmd", "measure_temp"])  # "temp=54.0'C"
+    try:
+        return float(out.split("=", 1)[1].split("'")[0]) if out and "=" in out else None
+    except ValueError:
+        return None
+
+
+def quick_status() -> PiStatus:
+    """Temperature, power flags and memory only: cheap enough for the watchdog."""
+    status = PiStatus(temp_c=read_temp(), throttled=read_throttled())
+    if meminfo := _read(Path("/proc/meminfo")):
+        mem, _ = parse_meminfo(meminfo)
+        status.mem_available_percent = round(mem, 1) if mem is not None else None
+    return status
+
+
+def summary_line(status: PiStatus) -> str:
+    """One line for the healthchecks.io ping, e.g. "Pi 54 °C · alimentazione ok · ..."."""
+    parts = [f"Pi {status.temp_c:.0f} °C" if status.temp_c is not None else "Pi temperatura n/d"]
+    if status.throttled is not None:
+        flags = throttled_labels(status.throttled)
+        parts.append("alimentazione ok" if not flags else ", ".join(flags))
+    if status.mem_available_percent is not None:
+        parts.append(f"memoria libera {status.mem_available_percent:.0f}%")
+    return " · ".join(parts)
 
 
 def mount_point(path: Path) -> str:

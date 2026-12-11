@@ -140,3 +140,52 @@ def test_monitor_alerts_stores_snapshot_and_clears(tmp_path: Path) -> None:
     )  # fmt: skip
     clock[0] += timedelta(minutes=5)
     monitor.check()  # a broken reading does not stop the other checks
+
+
+def test_critical_temperature_history_ping_and_digest(tmp_path: Path) -> None:
+    from blink_describer.digest import status_line
+    from blink_describer.pihealth import summary_line
+
+    critical = pi_problems(PiStatus(temp_c=81.0, throttled=0), CFG)
+    assert critical["pi_heat_critical"][1] == timedelta(0)  # at once
+    assert "81 °C (soglia 80 °C)" in critical["pi_heat_critical"][0]
+    assert "pi_heat" in critical  # the 10-minute warning is tracked as well
+    assert "pi_heat_critical" not in pi_problems(PiStatus(temp_c=77.0), CFG)
+
+    assert summary_line(PiStatus(temp_c=54.4, throttled=0, mem_available_percent=71.2)) == (
+        "Pi 54 °C · alimentazione ok · memoria libera 71%"
+    )
+    assert summary_line(PiStatus(throttled=0x10000)) == (
+        "Pi temperatura n/d · sottotensione dal riavvio"
+    )
+
+    db = Database(tmp_path / "db.sqlite")
+    clock = [T0]
+    temps = iter([48.0, 63.0, 55.0])
+    notifier = FakeNotifier()
+    monitor = HealthMonitor(
+        load_config(ROOT / "config.example.yaml"), db, [notifier], now=lambda: clock[0],
+        is_active=lambda unit: True, started_at=T0,
+        pi_status=lambda: PiStatus(temp_c=next(temps), throttled=0),
+    )  # fmt: skip
+    for _ in range(3):
+        clock[0] += timedelta(minutes=5)
+        db.set_setting("ingest_ok_at", clock[0].isoformat())
+        db.set_setting("backup_ok_at", clock[0].isoformat())
+        monitor.check()
+    snapshot = json.loads(db.get_setting("pi_status") or "{}")
+    assert (snapshot["temp_min_24h"], snapshot["temp_max_24h"]) == (48.0, 63.0)
+    assert status_line(db, "2026-12-10") == "✅ Sistema OK. Raspberry Pi 48-63 °C."
+
+    # Samples older than 24 h drop out of the range.
+    clock[0] += timedelta(hours=24, minutes=6)
+    monitor = HealthMonitor(
+        load_config(ROOT / "config.example.yaml"), db, [notifier], now=lambda: clock[0],
+        is_active=lambda unit: True, started_at=T0,
+        pi_status=lambda: PiStatus(temp_c=51.0, throttled=0),
+    )  # fmt: skip
+    db.set_setting("ingest_ok_at", clock[0].isoformat())
+    db.set_setting("backup_ok_at", clock[0].isoformat())
+    monitor.check()
+    snapshot = json.loads(db.get_setting("pi_status") or "{}")
+    assert (snapshot["temp_min_24h"], snapshot["temp_max_24h"]) == (51.0, 51.0)

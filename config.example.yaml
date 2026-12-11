@@ -216,6 +216,7 @@ health:
   # heat, memory, SD card space, disks read-only or with errors in the kernel log.
   pi_checks: true
   pi_temp_c: 75              # for 10 minutes (the Pi 4 slows down at 80-85 °C)
+  pi_temp_critical_c: 80     # pushed at once
   pi_mem_free_percent: 10    # for 15 minutes
   pi_root_percent: 90        # SD card
   pi_usb_resets_24h: 3       # SSD disconnections in a day

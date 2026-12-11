@@ -95,6 +95,9 @@ def test_watchdog_heartbeat(tmp_path: Path, monkeypatch: object) -> None:
 
     mp.setattr(urllib.request, "urlopen", fake_urlopen)
     mp.setenv("HEALTHCHECK_URL", "https://hc-ping.com/abc")
+    from blink_describer import watchdog
+
+    mp.setattr(watchdog, "pi_line", lambda: "Pi 54 °C · alimentazione ok")
     try:
         config = load_config(ROOT / "config.example.yaml")
         config = config.model_copy(
@@ -109,13 +112,15 @@ def test_watchdog_heartbeat(tmp_path: Path, monkeypatch: object) -> None:
                            now=lambda: clock[0], mount=MOUNT, sleep=lambda s: None)  # fmt: skip
             return dog.run_once()
 
-        assert run() == "ok" and pings == [("https://hc-ping.com/abc", b"OK")]
+        ok = "OK · Pi 54 °C · alimentazione ok".encode()
+        assert run() == "ok" and pings == [("https://hc-ping.com/abc", ok)]
         clock[0] += timedelta(minutes=1)
         run()
         assert len(pings) == 1  # every 5 minutes only
         db.set_setting("health_problems", '{"ai": {"text": "Analisi AI ferma"}}')
         clock[0] += timedelta(minutes=5)
         run()
-        assert pings[-1] == ("https://hc-ping.com/abc/fail", b"Analisi AI ferma")
+        fail = "Analisi AI ferma\nPi 54 °C · alimentazione ok".encode()
+        assert pings[-1] == ("https://hc-ping.com/abc/fail", fail)
     finally:
         mp.undo()

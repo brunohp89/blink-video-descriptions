@@ -806,6 +806,7 @@ def create_app(
                 "backup": cleanup_view(backup_raw) if config.backup else None,
                 "backup_on": config.backup is not None,
                 "pi": pi_view(pi_raw),
+                "pi_temp_warn": config.health.pi_temp_c,
                 "backup_cfg_clip_days": config.backup.clip_days if config.backup else 0,
                 "keep_days": config.storage.keep_days,
                 "digest_at": config.digest.at.strftime("%H:%M")
@@ -866,6 +867,8 @@ def create_app(
             return None
         flags = data.get("throttled")
         data["flags"] = throttled_labels(flags if isinstance(flags, int) else None)
+        for key in ("temp_min_24h", "temp_max_24h"):  # older snapshots lack them
+            data.setdefault(key, None)
         return data
 
     def ai_quota_left(db: Database) -> bool:

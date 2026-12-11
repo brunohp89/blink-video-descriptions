@@ -135,6 +135,7 @@ for `evaluation.load_labels` and future prompt or model comparisons.
 | watchdog timer off for 1 h | "Problema: watchdog fermo" |
 | under-voltage now or in the last 24 h (kernel log) | "Problema: alimentazione del Pi" |
 | Pi at 75 °C or throttled for 10 min | "Problema: Pi troppo caldo" |
+| Pi at 80 °C or more | "Problema: temperatura critica del Pi", at once |
 | less than 10% memory free for 15 min | "Problema: memoria del Pi" |
 | `/` or the SSD remounted read-only | "Problema: disco in sola lettura" |
 | disk I/O errors (SD or SSD) in 24 h, or the SSD reconnected 3+ times | "Problema: errori del disco" |
@@ -146,9 +147,14 @@ for `evaluation.load_labels` and future prompt or model comparisons.
 
 The evening digest ends with "✅ Sistema OK" or the list of what needs a look,
 including the outages of the day. Diagnostica > **Raspberry Pi** shows the last
-reading (every 5 minutes): temperature, power flags, memory, load, uptime, SD card
+reading (every 5 minutes): temperature with its 24 h range, power flags, memory, load, uptime, SD card
 space, the SSD's USB speed (480M = USB 2, 5000M = USB 3) and the disk errors of the
 day. Thresholds in `health:` (`pi_*`); `pi_checks: false` turns them off.
+
+Every healthchecks.io ping carries the Pi's temperature, power flags and free memory
+("OK · Pi 54 °C · alimentazione ok · memoria libera 71%"): its event log is a
+5-minute history you can read from anywhere. The digest ends with the day's range
+("Raspberry Pi 48-63 °C").
 
 healthchecks.io setup: create a check with period 5 minutes and grace 10 minutes, add
 an email or Telegram integration, then put its ping URL in `/opt/blink-describer/.env`

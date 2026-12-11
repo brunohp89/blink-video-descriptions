@@ -279,7 +279,7 @@ class Watchdog:
             return
         state.last_ping = to_iso(now)  # also on failure: retry in 5 minutes, not every 15 s
         target = url.rstrip("/") + ("/fail" if problems else "")
-        body = ("\n".join(problems) if problems else "OK").encode()
+        body = ("\n".join([*problems, pi_line()]) if problems else f"OK · {pi_line()}").encode()
         try:
             request = urllib.request.Request(target, data=body, method="POST")
             with urllib.request.urlopen(request, timeout=10) as response:
@@ -402,6 +402,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     result = Watchdog(config, systemd, args.state, build_notifiers(config)).run_once()
     return 1 if result == "down" else 0
+
+
+def pi_line() -> str:
+    """Temperature, power and memory of the Pi for the ping body (healthchecks.io shows
+    it in its event log): an empty reading never blocks the heartbeat."""
+    try:
+        from blink_describer.pihealth import quick_status, summary_line
+
+        return summary_line(quick_status())
+    except Exception:
+        logger.exception("reading the Pi status failed")
+        return "Pi n/d"
 
 
 def report_broken_config(state_path: Path, now: datetime, error: str) -> None:
