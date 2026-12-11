@@ -113,6 +113,7 @@ class SubscriptionIn(BaseModel):
 class PushPrefsIn(BaseModel):
     endpoint: str = Field(max_length=2000)
     digest: bool | None = None  # None: only read the current preferences
+    system: bool | None = None
 
 
 class WhoIn(BaseModel):
@@ -1195,6 +1196,8 @@ def create_app(
         with database() as db:
             if body.digest is not None:
                 db.set_push_digest(body.endpoint, body.digest)
+            if body.system is not None:
+                db.set_push_system(body.endpoint, body.system)
             prefs = db.push_prefs(body.endpoint)
         if prefs is None:
             raise HTTPException(status_code=404, detail="this phone has no notifications")

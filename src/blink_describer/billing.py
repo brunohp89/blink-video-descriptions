@@ -93,6 +93,7 @@ class BalanceMonitor:
                 ),
                 priority=4,
                 tags=("money_with_wings",),
+                category="system",
                 click_url=self._link,
             )
         )
@@ -113,6 +114,7 @@ class BalanceMonitor:
                 ),
                 priority=5,
                 tags=("warning",),
+                category="system",
                 click_url=self._link,
             )
         )

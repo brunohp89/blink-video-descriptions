@@ -208,27 +208,34 @@ function setupFeedback() {
 
 async function setupPhonePrefs() {
   const panel = document.getElementById("phone-prefs");
-  const digest = document.getElementById("pref-digest");
-  if (!panel || !digest || !("serviceWorker" in navigator) || !("PushManager" in window)) return;
+  const switches = panel ? [...panel.querySelectorAll("input[data-pref]")] : [];
+  if (!switches.length || !("serviceWorker" in navigator) || !("PushManager" in window)) return;
   const registration = await navigator.serviceWorker.ready;
   const sub = await registration.pushManager.getSubscription();
   if (!sub || Notification.permission !== "granted") return;  // no notifications here
   try {
     const prefs = await api("POST", "/api/push/prefs", { endpoint: sub.endpoint });
-    digest.checked = prefs.digest;
+    for (const input of switches) input.checked = Boolean(prefs[input.dataset.pref]);
     panel.hidden = false;
   } catch (error) {
     return;  // not registered on the server (e.g. turned off): nothing to choose
   }
-  digest.addEventListener("change", async () => {
-    try {
-      await api("POST", "/api/push/prefs", { endpoint: sub.endpoint, digest: digest.checked });
-      toast(digest.checked ? "Riepilogo serale attivo su questo telefono" : "Riepilogo serale disattivato su questo telefono");
-    } catch (error) {
-      digest.checked = !digest.checked;
-      toast("Errore: " + error.message);
-    }
-  });
+  const said = {
+    digest: ["Riepilogo serale attivo", "Riepilogo serale disattivato"],
+    system: ["Avvisi di sistema attivi", "Avvisi di sistema disattivati"],
+  };
+  for (const input of switches) {
+    input.addEventListener("change", async () => {
+      const name = input.dataset.pref;
+      try {
+        await api("POST", "/api/push/prefs", { endpoint: sub.endpoint, [name]: input.checked });
+        toast(`${said[name][input.checked ? 0 : 1]} su questo telefono`);
+      } catch (error) {
+        input.checked = !input.checked;
+        toast("Errore: " + error.message);
+      }
+    });
+  }
 }
 
 // Swipe left or right to move between the Video, Cerca and Diagnostica tabs. The page

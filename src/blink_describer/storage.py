@@ -82,7 +82,8 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
     auth TEXT NOT NULL,
     user_agent TEXT,
     created_at TEXT NOT NULL,
-    digest INTEGER NOT NULL DEFAULT 1   -- this phone wants the evening digest
+    digest INTEGER NOT NULL DEFAULT 1,  -- this phone wants the evening digest
+    system INTEGER NOT NULL DEFAULT 0   -- and the system alerts (off: clips only)
 );
 
 CREATE TABLE IF NOT EXISTS notifications (
@@ -210,6 +211,11 @@ class Job:
     clip_id: int
     kind: str
     attempts: int
+
+
+# Notifications about the system rather than the clips: only to the phones that want
+# them (Diagnostica > Notifiche su questo telefono). The watchdog applies the same rule.
+SYSTEM_CATEGORIES = frozenset({"system", "health", "security"})
 
 
 @dataclass(frozen=True)
@@ -350,6 +356,10 @@ class Database:
         if "digest" not in columns:
             self._conn.execute(
                 "ALTER TABLE push_subscriptions ADD COLUMN digest INTEGER NOT NULL DEFAULT 1"
+            )
+        if "system" not in columns:  # off on every phone, also those already there
+            self._conn.execute(
+                "ALTER TABLE push_subscriptions ADD COLUMN system INTEGER NOT NULL DEFAULT 0"
             )
 
     def close(self) -> None:
@@ -993,19 +1003,34 @@ class Database:
         )
 
     def push_subscriptions(self, category: str | None = None) -> list[PushSubscription]:
-        """Phones to notify; for the ``digest`` category only those that want it."""
+        """Phones to notify. Clips go to every phone; the system alerts
+        (``SYSTEM_CATEGORIES``) only to the phones that turned them on. The evening
+        digest comes in two versions: ``digest`` with the system line, for the phones
+        that want system alerts, and ``digest-clips`` without it, for the others."""
         sql = "SELECT endpoint, p256dh, auth FROM push_subscriptions"
         if category == "digest":
-            sql += " WHERE digest = 1"
+            sql += " WHERE digest = 1 AND system = 1"
+        elif category == "digest-clips":
+            sql += " WHERE digest = 1 AND system = 0"
+        elif category in SYSTEM_CATEGORIES:
+            sql += " WHERE system = 1"
         rows = self._conn.execute(sql)
         return [PushSubscription(r["endpoint"], r["p256dh"], r["auth"]) for r in rows]
 
     def push_prefs(self, endpoint: str) -> dict[str, bool] | None:
         """Preferences of one phone (by its push endpoint); None if not subscribed."""
         row = self._conn.execute(
-            "SELECT digest FROM push_subscriptions WHERE endpoint = ?", (endpoint,)
+            "SELECT digest, system FROM push_subscriptions WHERE endpoint = ?", (endpoint,)
         ).fetchone()
-        return None if row is None else {"digest": bool(row["digest"])}
+        return (
+            None if row is None else {"digest": bool(row["digest"]), "system": bool(row["system"])}
+        )
+
+    def set_push_system(self, endpoint: str, wanted: bool) -> bool:
+        cur = self._conn.execute(
+            "UPDATE push_subscriptions SET system = ? WHERE endpoint = ?", (int(wanted), endpoint)
+        )
+        return cur.rowcount > 0
 
     def set_push_digest(self, endpoint: str, wanted: bool) -> bool:
         cur = self._conn.execute(

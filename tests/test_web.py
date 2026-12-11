@@ -681,9 +681,17 @@ def test_digest_preference_per_phone(client: TestClient, tmp_path: Path) -> None
         json={"endpoint": "https://fcm.googleapis.com/fcm/send/moglie"},
         headers=headers,
     )
-    assert prefs.json() == {"digest": True}  # on by default
+    assert prefs.json() == {"digest": True, "system": False}  # digest on, system alerts off
     off = {"endpoint": "https://fcm.googleapis.com/fcm/send/moglie", "digest": False}
-    assert client.post("/api/push/prefs", json=off, headers=headers).json() == {"digest": False}
+    assert client.post("/api/push/prefs", json=off, headers=headers).json() == {
+        "digest": False,
+        "system": False,
+    }
+    on = {"endpoint": "https://fcm.googleapis.com/fcm/send/bruno", "system": True}
+    assert client.post("/api/push/prefs", json=on, headers=headers).json() == {
+        "digest": True,
+        "system": True,
+    }
     unknown = {"endpoint": "https://fcm.googleapis.com/fcm/send/nobody"}
     assert client.post("/api/push/prefs", json=unknown, headers=headers).status_code == 404
     assert client.post("/api/push/prefs", json=unknown).status_code == 403  # CSRF header
@@ -697,12 +705,16 @@ def test_digest_preference_per_phone(client: TestClient, tmp_path: Path) -> None
         "https://fcm.googleapis.com/fcm/send/moglie",
     }
     assert digest == {"https://fcm.googleapis.com/fcm/send/bruno"}
+    for category in ("health", "security", "system"):
+        system = {s.endpoint for s in db.push_subscriptions(category)}
+        assert system == {"https://fcm.googleapis.com/fcm/send/bruno"}
     sub = PushSubscription(
         "https://fcm.googleapis.com/fcm/send/moglie", "k2", "a2"
     )  # phone re-subscribes
     db.add_push_subscription(sub, None, NOW)
     assert db.push_prefs("https://fcm.googleapis.com/fcm/send/moglie") == {
-        "digest": False
+        "digest": False,
+        "system": False,
     }  # choice kept
 
 
@@ -714,7 +726,9 @@ def test_webpush_skips_phones_without_digest(
     db = Database(db_path)
     for endpoint in ("https://push/a", "https://push/b"):
         db.add_push_subscription(PushSubscription(endpoint, "k", "a"), None, NOW)
+    db.add_push_subscription(PushSubscription("https://push/c", "k", "a"), None, NOW)
     db.set_push_digest("https://push/b", False)
+    db.set_push_system("https://push/a", True)  # c: clips only
     sent: list[str] = []
 
     def sender(**kwargs: Any) -> None:
@@ -723,8 +737,12 @@ def test_webpush_skips_phones_without_digest(
     notifier = WebPushNotifier(WebConfig(), db_path, sender=sender)
     notifier.send(Notification("Riepilogo", "...", category="digest"))
     assert sent == ["https://push/a"]
+    notifier.send(Notification("Riepilogo", "...", category="digest-clips"))
+    assert sent[1:] == ["https://push/c"]  # b turned the digest off
     notifier.send(Notification("Deck 21:00", "Una volpe."))
-    assert sent[1:] == ["https://push/a", "https://push/b"]
+    assert sent[2:] == ["https://push/a", "https://push/b", "https://push/c"]
+    notifier.send(Notification("Problema: SSD", "...", category="health"))
+    assert sent[5:] == ["https://push/a"]
 
 
 def test_migration_adds_new_columns(tmp_path: Path) -> None:
@@ -743,7 +761,7 @@ def test_migration_adds_new_columns(tmp_path: Path) -> None:
     old.commit()
     old.close()
     db = Database(path)
-    assert db.push_prefs("https://push/x") == {"digest": True}
+    assert db.push_prefs("https://push/x") == {"digest": True, "system": False}
     assert db.recent_event("Deck", NOW) is None
 
 

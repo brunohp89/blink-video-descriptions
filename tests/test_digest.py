@@ -65,17 +65,21 @@ def test_digest_once_in_the_evening(tmp_path: Path) -> None:
     clock[0] = MORNING + timedelta(hours=12, minutes=31)  # 21:31
     assert sender.check()
     assert not sender.check()  # once a day
-    [digest] = notifier.sent
+    [digest, clips_only] = notifier.sent
     assert digest.title == "Riepilogo di oggi (09/12)"
-    assert digest.message == (
+    clips = (
         "4 clip, 2 notificate. Persone fuori in 1, pacchi 1. "
-        "Animali: 2 scoiattoli, 1 volpe. Non analizzate: 1. Spesa AI $0.03. ✅ Sistema OK."
+        "Animali: 2 scoiattoli, 1 volpe. Non analizzate: 1. Spesa AI $0.03."
     )
+    assert digest.message == clips + " ✅ Sistema OK."
     assert digest.click_url == "https://blink.test/?day=2026-12-09" and digest.tag == "digest"
+    # For the phones without system alerts: the same, without the system line.
+    assert (clips_only.message, clips_only.category) == (clips, "digest-clips")
+    assert clips_only.title == digest.title and clips_only.tag == "digest"
 
     clock[0] += timedelta(days=1)  # next evening, no clips
     assert sender.check()
-    assert notifier.sent[-1].message.startswith("Giornata tranquilla: nessuna clip registrata.")
+    assert notifier.sent[-2].message.startswith("Giornata tranquilla: nessuna clip registrata.")
 
 
 def test_digest_status_lists_outages_and_problems(tmp_path: Path) -> None:

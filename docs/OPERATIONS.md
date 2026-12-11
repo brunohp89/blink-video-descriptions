@@ -66,9 +66,19 @@ description, tap opens the latest clip), silently unless a clip brings a reason 
 event did not have yet (e.g. a person after an animal). At `digest.at` (21:30) a push
 sums up the day: clips, notifications, people outside, packages, vehicles, suspicious
 behaviour, animals by species, not analysed clips and AI spend. No model is called.
-Each phone chooses whether it gets the digest (Diagnostica > **Notifiche su questo
-telefono**, shown only on a phone with notifications on); clip notifications and
-system alerts always go to every phone.
+Each phone chooses in Diagnostica > **Notifiche su questo telefono** (shown only on a
+phone with notifications on):
+
+- **Riepilogo serale** (on by default);
+- **Avvisi di sistema** (off by default, also on the phones registered before
+  2026-12-11): health problems and their "Risolto", access alerts, reboots, cleanup,
+  disk space, Gemini credit and the watchdog's "Sistema fermo". A phone without them
+  gets clip notifications only, and the digest without its last line (system status
+  and Pi temperature).
+
+Clip notifications always go to every phone. Categories: `health`, `security` and
+`system` are system alerts (`storage.SYSTEM_CATEGORIES`); the watchdog reads only
+the phones with system alerts on.
 
 ## Search and questions
 

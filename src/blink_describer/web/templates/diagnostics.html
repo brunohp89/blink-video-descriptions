@@ -129,9 +129,13 @@
     <h2>Notifiche su questo telefono</h2>
     <label class="toggle-row">
       <span>Riepilogo serale<span class="muted small"> · {{ digest_at }}</span></span>
-      <input id="pref-digest" type="checkbox" class="switch">
+      <input id="pref-digest" type="checkbox" class="switch" data-pref="digest">
     </label>
-    <p class="muted small">Vale solo per questo telefono: sull'altro si sceglie dall'app di quel telefono. Le notifiche delle clip e gli avvisi di sistema arrivano sempre.</p>
+    <label class="toggle-row">
+      <span>Avvisi di sistema<span class="muted small"> · problemi del Pi, accessi, credito, spazio, riavvii</span></span>
+      <input id="pref-system" type="checkbox" class="switch" data-pref="system">
+    </label>
+    <p class="muted small">Vale solo per questo telefono: sull'altro si sceglie dall'app di quel telefono. Le notifiche delle clip arrivano sempre; gli avvisi di sistema sono spenti finché non li accendi qui.</p>
   </section>
 
   <section class="panel" id="analisi">
