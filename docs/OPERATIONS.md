@@ -181,6 +181,34 @@ sudo cp deploy/systemd/*.service deploy/systemd/*.timer /etc/systemd/system/
 sudo systemctl daemon-reload && sudo blinkctl start
 ```
 
+## Ports and SSH (2026-12-11)
+
+`rpcbind` (port 111, only needed for NFS, which is not used here) is off and masked:
+`sudo systemctl disable --now rpcbind.socket rpcbind.service && sudo systemctl mask
+rpcbind.socket rpcbind.service`. NordVPN Meshnet does not use it.
+
+### SSH with keys
+
+Passwords make SSH guessable from wherever port 22 is reachable. Switch to a key,
+once per device you log in from:
+
+1. On the device (Windows PowerShell, macOS or Linux terminal):
+   `ssh-keygen -t ed25519 -C "<device name>"`, Enter for the default file, then a
+   passphrase (protects the key if the device is stolen).
+2. Copy the public half to the Pi, with the password one last time. Windows:
+   `type $env:USERPROFILE\.ssh\id_ed25519.pub | ssh <user>@<pi> "cat >> ~/.ssh/authorized_keys"`;
+   macOS/Linux: `ssh-copy-id <user>@<pi>`.
+3. `ssh <user>@<pi>` again: it asks for the key's passphrase, not the account
+   password.
+4. On the Pi: `sudo bash /opt/blink-describer/deploy/ssh-keys-only.sh <user>`. It
+   refuses until the user has a key and has logged in with one in the last 7 days,
+   then turns off passwords and root login (`/etc/ssh/sshd_config.d/00-keys-only.conf`,
+   which wins over `50-cloud-init.conf`). Keep the session open and try a new login.
+
+Another device later: add its `.pub` line to `~/.ssh/authorized_keys` from a device
+that already has access. Undo: `sudo rm /etc/ssh/sshd_config.d/00-keys-only.conf &&
+sudo systemctl reload ssh`. If locked out, TeamViewer still gets in.
+
 ## Who gets in (Diagnostica > Accessi)
 
 Every 5 minutes the pipeline (`access.py`, as root) reads who logged into the Pi in
