@@ -267,21 +267,45 @@ function setupTabSwipe() {
     return false;
   }
 
-  function show(dx) {
-    body.style.setProperty("--swipe-x", `${dx}px`);
-    body.style.setProperty("--swipe-p", String(-dx / window.innerWidth));
+  const indicator = document.querySelector(".tab-indicator");
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let moving = [];  // the blocks below the tabs, collected when a swipe starts
+
+  // Transforms set on the few blocks directly: cheaper than a CSS variable on <body>,
+  // which would restyle the whole page on every finger move.
+  function show(dx, opacity) {
+    if (still.matches) return;
+    for (const el of moving) {
+      el.style.transform = dx ? `translateX(${dx}px)` : "";
+      el.style.opacity = opacity === undefined ? "" : String(opacity);
+    }
+    if (indicator) {
+      const progress = -dx / window.innerWidth;
+      indicator.style.transform = progress ? `translateX(calc(${progress} * (100% + 4px)))` : "";
+    }
   }
 
   function reset() {
     body.classList.remove("swiping", "swipe-settle");
-    body.style.removeProperty("--swipe-x");
-    body.style.removeProperty("--swipe-p");
+    for (const el of moving) {
+      el.style.transform = "";
+      el.style.opacity = "";
+    }
+    if (indicator) indicator.style.transform = "";
   }
 
   function settleBack() {
     body.classList.add("swipe-settle");
     show(0);
     setTimeout(reset, 220);
+  }
+
+  // Released towards a tab: finish the movement at once instead of waiting, frozen,
+  // for the new page to arrive; the bar lands on the new tab meanwhile.
+  function leave(sign) {
+    body.classList.add("swipe-settle");
+    show(sign * window.innerWidth * 0.35, 0);
+    if (indicator && !still.matches) indicator.style.transform = `translateX(calc(${-sign} * (100% + 4px)))`;
   }
 
   const prefetched = new Set();
@@ -325,6 +349,7 @@ function setupTabSwipe() {
         return;
       }
       axis = "x";
+      moving = [...body.children].filter((el) => !el.matches(".topbar, .tabs, .toast, script"));
       body.classList.add("swiping");
     }
     event.preventDefault();
@@ -348,7 +373,8 @@ function setupTabSwipe() {
     const flick = Math.abs(dx) > 50 && Math.abs(dx) / elapsed > 0.4;
     if (event.type === "touchend" && exists && (far || flick)) {
       remember(target > current ? "next" : "prev");
-      window.location.href = tabs[target].href;  // the page stays where the finger left it
+      leave(target > current ? -1 : 1);
+      window.location.href = tabs[target].href;
     } else {
       settleBack();
     }
