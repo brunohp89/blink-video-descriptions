@@ -299,7 +299,7 @@ def _asset_version() -> str:
     """Content hash of the CSS and JS, appended to their URLs so that phones fetch the
     new files after an update instead of reusing a cached copy."""
     digest = hashlib.sha256()
-    for name in ("app.css", "app.js"):
+    for name in ("app.css", "app.js", "nav.js"):
         digest.update((HERE / "static" / name).read_bytes())
     return digest.hexdigest()[:10]
 

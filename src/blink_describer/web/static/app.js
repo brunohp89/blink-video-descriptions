@@ -231,6 +231,138 @@ async function setupPhonePrefs() {
   });
 }
 
+// Swipe left or right to move between the Video, Cerca and Diagnostica tabs. The page
+// follows the finger; past a third of the screen, or after a quick flick, it moves on.
+// Tapping a tab works as before; both record the direction for the slide in nav.js.
+function setupTabSwipe() {
+  const tabs = [...document.querySelectorAll(".tabs .tab")];
+  const current = tabs.findIndex((tab) => tab.classList.contains("active"));
+  if (current < 0) return;
+  const body = document.body;
+  const EDGE = 24;  // leave the screen edges to the phone's own back gesture
+
+  function remember(dir) {
+    try {
+      sessionStorage.setItem("tab-nav", JSON.stringify({ dir, at: Date.now() }));
+    } catch (error) {
+      // no storage: the page still changes, only without the slide
+    }
+  }
+
+  tabs.forEach((tab, index) => {
+    tab.addEventListener("click", () => {
+      if (index !== current) remember(index > current ? "next" : "prev");
+    });
+  });
+
+  function ignored(target, x) {
+    if (x < EDGE || x > window.innerWidth - EDGE) return true;
+    for (let el = target; el && el !== body; el = el.parentElement) {
+      if (el.matches("input, textarea, select, video, .tabs")) return true;
+      if (el.scrollWidth > el.clientWidth + 1) {
+        const overflow = getComputedStyle(el).overflowX;
+        if (overflow === "auto" || overflow === "scroll") return true;  // e.g. a row of filters
+      }
+    }
+    return false;
+  }
+
+  function show(dx) {
+    body.style.setProperty("--swipe-x", `${dx}px`);
+    body.style.setProperty("--swipe-p", String(-dx / window.innerWidth));
+  }
+
+  function reset() {
+    body.classList.remove("swiping", "swipe-settle");
+    body.style.removeProperty("--swipe-x");
+    body.style.removeProperty("--swipe-p");
+  }
+
+  function settleBack() {
+    body.classList.add("swipe-settle");
+    show(0);
+    setTimeout(reset, 220);
+  }
+
+  const prefetched = new Set();
+  function prefetch(href) {
+    if (prefetched.has(href)) return;
+    prefetched.add(href);
+    const link = document.createElement("link");
+    link.rel = "prefetch";
+    link.href = href;
+    document.head.appendChild(link);
+  }
+
+  let start = null;  // {x, y, t} of the touch, null when not tracking
+  let axis = null;   // "x" once the gesture is horizontal
+  let dx = 0;
+  let target = -1;
+
+  document.addEventListener("touchstart", (event) => {
+    start = null;
+    axis = null;
+    if (event.touches.length !== 1 || body.classList.contains("swipe-settle")) return;
+    const touch = event.touches[0];
+    if (ignored(event.target, touch.clientX)) return;
+    start = { x: touch.clientX, y: touch.clientY, t: event.timeStamp };
+  }, { passive: true });
+
+  document.addEventListener("touchmove", (event) => {
+    if (!start) return;
+    if (event.touches.length !== 1) {
+      start = null;
+      if (axis === "x") settleBack();
+      return;
+    }
+    const touch = event.touches[0];
+    const moveX = touch.clientX - start.x;
+    const moveY = touch.clientY - start.y;
+    if (!axis) {
+      if (Math.abs(moveX) < 10 && Math.abs(moveY) < 10) return;
+      if (Math.abs(moveX) < Math.abs(moveY) * 1.2 || !event.cancelable) {
+        start = null;  // a vertical scroll: leave it to the browser
+        return;
+      }
+      axis = "x";
+      body.classList.add("swiping");
+    }
+    event.preventDefault();
+    target = current + (moveX < 0 ? 1 : -1);
+    const exists = target >= 0 && target < tabs.length;
+    if (exists) prefetch(tabs[target].href);
+    // No tab on that side: the page gives a little and springs back.
+    dx = exists ? moveX : Math.sign(moveX) * Math.min(Math.abs(moveX) * 0.25, 60);
+    show(dx);
+  }, { passive: false });
+
+  function end(event) {
+    if (!start || axis !== "x") {
+      start = null;
+      return;
+    }
+    const elapsed = Math.max(event.timeStamp - start.t, 1);
+    start = null;
+    const exists = target >= 0 && target < tabs.length;
+    const far = Math.abs(dx) > window.innerWidth / 3;
+    const flick = Math.abs(dx) > 50 && Math.abs(dx) / elapsed > 0.4;
+    if (event.type === "touchend" && exists && (far || flick)) {
+      remember(target > current ? "next" : "prev");
+      window.location.href = tabs[target].href;  // the page stays where the finger left it
+    } else {
+      settleBack();
+    }
+  }
+  document.addEventListener("touchend", end);
+  document.addEventListener("touchcancel", end);
+
+  // Back to this page from memory: put it straight again.
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) reset();
+  });
+}
+
+setupTabSwipe();
 setupPauseToggles();
 setupDescribeButton();
 setupFeedback();
