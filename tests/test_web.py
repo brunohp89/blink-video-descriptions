@@ -762,6 +762,17 @@ def test_migration_adds_new_columns(tmp_path: Path) -> None:
     old.close()
     db = Database(path)
     assert db.push_prefs("https://push/x") == {"digest": True, "system": False}
+    # Two threads migrating at once: this one checked before the other added the
+    # column, so its ALTER finds it already there. That must not stop the service.
+    real = db._conn
+
+    class Stale:
+        def execute(self, sql: str, *args: Any) -> Any:
+            return [] if sql.startswith("PRAGMA") else real.execute(sql, *args)
+
+    db._conn = Stale()  # type: ignore[assignment]
+    db._add_column("push_subscriptions", "system", "INTEGER NOT NULL DEFAULT 0")
+    db._conn = real
     assert db.recent_event("Deck", NOW) is None
 
 

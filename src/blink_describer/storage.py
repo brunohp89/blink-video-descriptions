@@ -346,21 +346,23 @@ class Database:
 
     def _migrate(self) -> None:
         """Columns added after the first release (CREATE TABLE IF NOT EXISTS skips them)."""
-        columns = {r["name"] for r in self._conn.execute("PRAGMA table_info(notifications)")}
-        if "event_tag" not in columns:
-            self._conn.execute("ALTER TABLE notifications ADD COLUMN event_tag TEXT")
-        columns = {r["name"] for r in self._conn.execute("PRAGMA table_info(feedback)")}
-        if "author" not in columns:
-            self._conn.execute("ALTER TABLE feedback ADD COLUMN author TEXT")
-        columns = {r["name"] for r in self._conn.execute("PRAGMA table_info(push_subscriptions)")}
-        if "digest" not in columns:
-            self._conn.execute(
-                "ALTER TABLE push_subscriptions ADD COLUMN digest INTEGER NOT NULL DEFAULT 1"
-            )
-        if "system" not in columns:  # off on every phone, also those already there
-            self._conn.execute(
-                "ALTER TABLE push_subscriptions ADD COLUMN system INTEGER NOT NULL DEFAULT 0"
-            )
+        self._add_column("notifications", "event_tag", "TEXT")
+        self._add_column("feedback", "author", "TEXT")
+        self._add_column("push_subscriptions", "digest", "INTEGER NOT NULL DEFAULT 1")
+        # Off on every phone, also those already there.
+        self._add_column("push_subscriptions", "system", "INTEGER NOT NULL DEFAULT 0")
+
+    def _add_column(self, table: str, column: str, definition: str) -> None:
+        columns = {r["name"] for r in self._conn.execute(f"PRAGMA table_info({table})")}
+        if column in columns:
+            return
+        try:
+            self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+        except sqlite3.OperationalError as exc:
+            # The service opens the database from several threads at start: another one
+            # may have added the column between the check and the ALTER.
+            if "duplicate column name" not in str(exc):
+                raise
 
     def close(self) -> None:
         self._conn.close()
