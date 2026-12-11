@@ -108,7 +108,9 @@ class DiskMonitor:
         alerted = self._db.get_setting(key) is not None
         if usage.percent >= limit and not alerted:
             if self._send(
-                Notification(title=title, message=text, priority=4, tags=("floppy_disk",))
+                Notification(
+                    title=title, message=text, priority=4, tags=("floppy_disk",), category="system"
+                )
             ):
                 self._db.set_setting(key, "1")
                 logger.warning("%s: %.0f%%", title, usage.percent)

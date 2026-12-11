@@ -149,13 +149,17 @@ class WatchdogState:
 
 
 def read_subscriptions(db_path: Path) -> list[PushSubscription] | None:
-    """Subscriptions from the database, read-only (never creates it); None if unreadable."""
+    """Phones that want system alerts (all the watchdog sends), read-only: never creates
+    the database. None if unreadable."""
     if not db_path.is_file():
         return None
     try:
         conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=10)
         try:
-            rows = conn.execute("SELECT endpoint, p256dh, auth FROM push_subscriptions")
+            columns = {r[1] for r in conn.execute("PRAGMA table_info(push_subscriptions)")}
+            # Not migrated yet (the pipeline adds the column): every phone, as before.
+            where = " WHERE system = 1" if "system" in columns else ""
+            rows = conn.execute("SELECT endpoint, p256dh, auth FROM push_subscriptions" + where)
             return [PushSubscription(*row) for row in rows]
         finally:
             conn.close()

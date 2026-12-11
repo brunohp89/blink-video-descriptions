@@ -11,6 +11,7 @@ import json
 import logging
 from collections import Counter
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from datetime import datetime, time, timedelta
 
 from blink_describer.config import AppConfig
@@ -121,11 +122,10 @@ class DigestSender:
         start = datetime.combine(local.date(), time.min, self._config.tz)
         end = start + timedelta(days=1)
         web = self._config.web
+        clips = digest_message(self._db, start, min(end, self._now()))
         notification = Notification(
             title=f"Riepilogo di oggi ({local:%d/%m})",
-            message=digest_message(self._db, start, min(end, self._now()))
-            + " "
-            + status_line(self._db, local.date().isoformat()),
+            message=clips + " " + status_line(self._db, local.date().isoformat()),
             priority=2,
             tags=("clipboard",),
             tag="digest",
@@ -134,13 +134,16 @@ class DigestSender:
             if web
             else None,
         )
+        # Phones without system alerts get the clips only, without the system line.
+        clips_only = replace(notification, message=clips, category="digest-clips")
         delivered = False
         for notifier in self._notifiers:
-            try:
-                notifier.send(notification)
-                delivered = True
-            except NotifyError as exc:
-                logger.warning("digest via %s failed: %s", notifier.channel, exc)
+            for version in (notification, clips_only):
+                try:
+                    notifier.send(version)
+                    delivered = True
+                except NotifyError as exc:
+                    logger.warning("digest via %s failed: %s", notifier.channel, exc)
         if delivered:
             self._db.set_setting(SETTING, local.date().isoformat())
             logger.info("daily digest sent: %s", notification.message)

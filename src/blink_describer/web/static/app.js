@@ -208,29 +208,194 @@ function setupFeedback() {
 
 async function setupPhonePrefs() {
   const panel = document.getElementById("phone-prefs");
-  const digest = document.getElementById("pref-digest");
-  if (!panel || !digest || !("serviceWorker" in navigator) || !("PushManager" in window)) return;
+  const switches = panel ? [...panel.querySelectorAll("input[data-pref]")] : [];
+  if (!switches.length || !("serviceWorker" in navigator) || !("PushManager" in window)) return;
   const registration = await navigator.serviceWorker.ready;
   const sub = await registration.pushManager.getSubscription();
   if (!sub || Notification.permission !== "granted") return;  // no notifications here
   try {
     const prefs = await api("POST", "/api/push/prefs", { endpoint: sub.endpoint });
-    digest.checked = prefs.digest;
+    for (const input of switches) input.checked = Boolean(prefs[input.dataset.pref]);
     panel.hidden = false;
   } catch (error) {
     return;  // not registered on the server (e.g. turned off): nothing to choose
   }
-  digest.addEventListener("change", async () => {
+  const said = {
+    digest: ["Riepilogo serale attivo", "Riepilogo serale disattivato"],
+    system: ["Avvisi di sistema attivi", "Avvisi di sistema disattivati"],
+  };
+  for (const input of switches) {
+    input.addEventListener("change", async () => {
+      const name = input.dataset.pref;
+      try {
+        await api("POST", "/api/push/prefs", { endpoint: sub.endpoint, [name]: input.checked });
+        toast(`${said[name][input.checked ? 0 : 1]} su questo telefono`);
+      } catch (error) {
+        input.checked = !input.checked;
+        toast("Errore: " + error.message);
+      }
+    });
+  }
+}
+
+// Swipe left or right to move between the Video, Cerca and Diagnostica tabs. The page
+// follows the finger; past a third of the screen, or after a quick flick, it moves on.
+// Tapping a tab works as before; both record the direction for the slide in nav.js.
+function setupTabSwipe() {
+  const tabs = [...document.querySelectorAll(".tabs .tab")];
+  const current = tabs.findIndex((tab) => tab.classList.contains("active"));
+  if (current < 0) return;
+  const body = document.body;
+  const EDGE = 24;  // leave the screen edges to the phone's own back gesture
+
+  function remember(dir) {
     try {
-      await api("POST", "/api/push/prefs", { endpoint: sub.endpoint, digest: digest.checked });
-      toast(digest.checked ? "Riepilogo serale attivo su questo telefono" : "Riepilogo serale disattivato su questo telefono");
+      sessionStorage.setItem("tab-nav", JSON.stringify({ dir, at: Date.now() }));
     } catch (error) {
-      digest.checked = !digest.checked;
-      toast("Errore: " + error.message);
+      // no storage: the page still changes, only without the slide
     }
+  }
+
+  tabs.forEach((tab, index) => {
+    tab.addEventListener("click", () => {
+      if (index !== current) remember(index > current ? "next" : "prev");
+    });
+  });
+
+  function ignored(target, x) {
+    if (x < EDGE || x > window.innerWidth - EDGE) return true;
+    for (let el = target; el && el !== body; el = el.parentElement) {
+      if (el.matches("input, textarea, select, video, .tabs")) return true;
+      if (el.scrollWidth > el.clientWidth + 1) {
+        const overflow = getComputedStyle(el).overflowX;
+        if (overflow === "auto" || overflow === "scroll") return true;  // e.g. a row of filters
+      }
+    }
+    return false;
+  }
+
+  const indicator = document.querySelector(".tab-indicator");
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let moving = [];  // the blocks below the tabs, collected when a swipe starts
+
+  // Transforms set on the few blocks directly: cheaper than a CSS variable on <body>,
+  // which would restyle the whole page on every finger move.
+  function show(dx, opacity) {
+    if (still.matches) return;
+    for (const el of moving) {
+      el.style.transform = dx ? `translateX(${dx}px)` : "";
+      el.style.opacity = opacity === undefined ? "" : String(opacity);
+    }
+    if (indicator) {
+      const progress = -dx / window.innerWidth;
+      indicator.style.transform = progress ? `translateX(calc(${progress} * (100% + 4px)))` : "";
+    }
+  }
+
+  function reset() {
+    body.classList.remove("swiping", "swipe-settle");
+    for (const el of moving) {
+      el.style.transform = "";
+      el.style.opacity = "";
+    }
+    if (indicator) indicator.style.transform = "";
+  }
+
+  function settleBack() {
+    body.classList.add("swipe-settle");
+    show(0);
+    setTimeout(reset, 220);
+  }
+
+  // Released towards a tab: finish the movement at once instead of waiting, frozen,
+  // for the new page to arrive; the bar lands on the new tab meanwhile.
+  function leave(sign) {
+    body.classList.add("swipe-settle");
+    show(sign * window.innerWidth * 0.35, 0);
+    if (indicator && !still.matches) indicator.style.transform = `translateX(calc(${-sign} * (100% + 4px)))`;
+  }
+
+  const prefetched = new Set();
+  function prefetch(href) {
+    if (prefetched.has(href)) return;
+    prefetched.add(href);
+    const link = document.createElement("link");
+    link.rel = "prefetch";
+    link.href = href;
+    document.head.appendChild(link);
+  }
+
+  let start = null;  // {x, y, t} of the touch, null when not tracking
+  let axis = null;   // "x" once the gesture is horizontal
+  let dx = 0;
+  let target = -1;
+
+  document.addEventListener("touchstart", (event) => {
+    start = null;
+    axis = null;
+    if (event.touches.length !== 1 || body.classList.contains("swipe-settle")) return;
+    const touch = event.touches[0];
+    if (ignored(event.target, touch.clientX)) return;
+    start = { x: touch.clientX, y: touch.clientY, t: event.timeStamp };
+  }, { passive: true });
+
+  document.addEventListener("touchmove", (event) => {
+    if (!start) return;
+    if (event.touches.length !== 1) {
+      start = null;
+      if (axis === "x") settleBack();
+      return;
+    }
+    const touch = event.touches[0];
+    const moveX = touch.clientX - start.x;
+    const moveY = touch.clientY - start.y;
+    if (!axis) {
+      if (Math.abs(moveX) < 10 && Math.abs(moveY) < 10) return;
+      if (Math.abs(moveX) < Math.abs(moveY) * 1.2 || !event.cancelable) {
+        start = null;  // a vertical scroll: leave it to the browser
+        return;
+      }
+      axis = "x";
+      moving = [...body.children].filter((el) => !el.matches(".topbar, .tabs, .toast, script"));
+      body.classList.add("swiping");
+    }
+    event.preventDefault();
+    target = current + (moveX < 0 ? 1 : -1);
+    const exists = target >= 0 && target < tabs.length;
+    if (exists) prefetch(tabs[target].href);
+    // No tab on that side: the page gives a little and springs back.
+    dx = exists ? moveX : Math.sign(moveX) * Math.min(Math.abs(moveX) * 0.25, 60);
+    show(dx);
+  }, { passive: false });
+
+  function end(event) {
+    if (!start || axis !== "x") {
+      start = null;
+      return;
+    }
+    const elapsed = Math.max(event.timeStamp - start.t, 1);
+    start = null;
+    const exists = target >= 0 && target < tabs.length;
+    const far = Math.abs(dx) > window.innerWidth / 3;
+    const flick = Math.abs(dx) > 50 && Math.abs(dx) / elapsed > 0.4;
+    if (event.type === "touchend" && exists && (far || flick)) {
+      remember(target > current ? "next" : "prev");
+      leave(target > current ? -1 : 1);
+      window.location.href = tabs[target].href;
+    } else {
+      settleBack();
+    }
+  }
+  document.addEventListener("touchend", end);
+  document.addEventListener("touchcancel", end);
+
+  // Back to this page from memory: put it straight again.
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) reset();
   });
 }
 
+setupTabSwipe();
 setupPauseToggles();
 setupDescribeButton();
 setupFeedback();

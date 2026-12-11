@@ -66,9 +66,19 @@ description, tap opens the latest clip), silently unless a clip brings a reason 
 event did not have yet (e.g. a person after an animal). At `digest.at` (21:30) a push
 sums up the day: clips, notifications, people outside, packages, vehicles, suspicious
 behaviour, animals by species, not analysed clips and AI spend. No model is called.
-Each phone chooses whether it gets the digest (Diagnostica > **Notifiche su questo
-telefono**, shown only on a phone with notifications on); clip notifications and
-system alerts always go to every phone.
+Each phone chooses in Diagnostica > **Notifiche su questo telefono** (shown only on a
+phone with notifications on):
+
+- **Riepilogo serale** (on by default);
+- **Avvisi di sistema** (off by default, also on the phones registered before
+  2026-12-11): health problems and their "Risolto", access alerts, reboots, cleanup,
+  disk space, Gemini credit and the watchdog's "Sistema fermo". A phone without them
+  gets clip notifications only, and the digest without its last line (system status
+  and Pi temperature).
+
+Clip notifications always go to every phone. Categories: `health`, `security` and
+`system` are system alerts (`storage.SYSTEM_CATEGORIES`); the watchdog reads only
+the phones with system alerts on.
 
 ## Search and questions
 
@@ -181,6 +191,54 @@ sudo cp deploy/systemd/*.service deploy/systemd/*.timer /etc/systemd/system/
 sudo systemctl daemon-reload && sudo blinkctl start
 ```
 
+## Ports and SSH (2026-12-11)
+
+`rpcbind` (port 111, only needed for NFS, which is not used here) is off and masked:
+`sudo systemctl disable --now rpcbind.socket rpcbind.service && sudo systemctl mask
+rpcbind.socket rpcbind.service`. NordVPN Meshnet does not use it.
+
+### SSH with keys
+
+Passwords make SSH guessable from wherever port 22 is reachable. Switch to a key,
+once per device you log in from:
+
+1. On the device (Windows PowerShell, macOS or Linux terminal):
+   `ssh-keygen -t ed25519 -C "<device name>"`, Enter for the default file, then a
+   passphrase (protects the key if the device is stolen).
+2. Copy the public half to the Pi, with the password one last time. Windows:
+   `type $env:USERPROFILE\.ssh\id_ed25519.pub | ssh <user>@<pi> "cat >> ~/.ssh/authorized_keys"`;
+   macOS/Linux: `ssh-copy-id <user>@<pi>`.
+3. `ssh <user>@<pi>` again: it asks for the key's passphrase, not the account
+   password.
+4. On the Pi: `sudo bash /opt/blink-describer/deploy/ssh-keys-only.sh <user>`. It
+   refuses until the user has a key and has logged in with one in the last 7 days,
+   then turns off passwords and root login (`/etc/ssh/sshd_config.d/00-keys-only.conf`,
+   which wins over `50-cloud-init.conf`). Keep the session open and try a new login.
+
+Another device later: add its `.pub` line to `~/.ssh/authorized_keys` from a device
+that already has access. Undo: `sudo rm /etc/ssh/sshd_config.d/00-keys-only.conf &&
+sudo systemctl reload ssh`. If locked out, TeamViewer still gets in.
+
+## Who gets in (Diagnostica > Accessi)
+
+Every 5 minutes the pipeline (`access.py`, as root) reads who logged into the Pi in
+the last 7 days: SSH from the journal (`journalctl -u ssh`), TeamViewer from
+`/var/log/teamviewer*/Connections_incoming.txt`, the web app from its own
+`web_logins` table (address, country and Cloudflare Access account from Cloudflare's
+headers, trusted only from cloudflared on this Pi). The panel also lists the TCP ports
+open to the network and who is connected to them right now.
+
+Pushes (title "Nuovo accesso …" or "Tentativi …"), once per event:
+
+- a login from an SSH address, TeamViewer ID, country or Cloudflare account never seen
+  before (the panel marks it "nuovo" for 7 days);
+- `health.ssh_fail_alert` (5) failed SSH logins from one address in 24 hours;
+- `health.web_fail_alert` (3) wrong app passwords in 24 hours: whoever typed them got
+  past Cloudflare Access.
+
+On the first run whatever is already in the logs counts as known, without a push: check
+that list once by eye. `health.access_checks: false` turns all of it off.
+
 ## Updates and reboots
 
 The Pi is never rebooted on a schedule: every reboot takes the drive away from the Sync
@@ -209,9 +267,21 @@ waiting. Alerts: "aggiornamenti fermi" when they have not run for
 `health.pi_updates_max_days` (7), "riavvio in attesa" when the nightly reboot kept
 being put off for `health.pi_reboot_pending_days` (3).
 
-Kernel and firmware come from the Raspberry Pi repository, which the default
-`unattended-upgrades` setup does not cover: once a month run
-`sudo apt update && sudo apt full-upgrade`; the timer reboots the next night if needed.
+Everything else (kernel and firmware from the Raspberry Pi repository, cloudflared,
+NordVPN, TeamViewer) comes from `blink-full-upgrade.timer`: the first Sunday of the
+month at 04:30 it does the equivalent of `sudo apt update && sudo apt full-upgrade`,
+without questions (changed configuration files keep the local version), pushes
+"Aggiornamento mensile" with the packages (system alert) or what failed, and records
+it in Diagnostica > Raspberry Pi. When the kernel or firmware changed,
+`blink-reboot.timer` reboots at 05:10 the same night. The reboot never starts while
+this or the daily `unattended-upgrades` is running. See what it would do:
+`sudo /opt/blink-describer/.venv/bin/python -m blink_describer.fullupgrade --dry-run`.
+Turn it on once:
+
+```bash
+sudo cp /opt/blink-describer/deploy/systemd/blink-full-upgrade.* /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now blink-full-upgrade.timer
+```
 
 ## Stop and start
 
@@ -249,4 +319,5 @@ sudo blinkctl restart
 ```
 
 `blink-backup.timer` is enabled only after the rclone setup in `docs/BACKUP.md`;
-`blink-reboot.timer` with `sudo systemctl enable --now blink-reboot.timer`.
+`blink-reboot.timer` and `blink-full-upgrade.timer` with
+`sudo systemctl enable --now <timer>`.

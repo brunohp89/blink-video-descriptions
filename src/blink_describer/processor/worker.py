@@ -17,6 +17,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta
 
+from blink_describer.access import AccessMonitor, SystemReader
 from blink_describer.billing import BalanceMonitor
 from blink_describer.config import AppConfig
 from blink_describer.describers.base import DescribeRequest
@@ -50,6 +51,7 @@ class Worker:
         throttle: ClipThrottle | None = None,
         now: Callable[[], datetime] = utc_now,
         pi_status: StatusReader | None = None,
+        access_reader: SystemReader | None = None,
     ) -> None:
         self._config = config
         self._db = db
@@ -61,6 +63,7 @@ class Worker:
         self._disk = DiskMonitor(config, db, self._notifiers)
         self._digest = DigestSender(config, db, self._notifiers, now)
         self._health = HealthMonitor(config, db, self._notifiers, now, pi_status=pi_status)
+        self._access = AccessMonitor(config, db, self._notifiers, now, reader=access_reader)
         # Throttle decisions per clip, so a retried job does not count twice.
         self._decisions: dict[int, ThrottleDecision] = {}
 
@@ -74,6 +77,10 @@ class Worker:
             self._health.check()  # every 5 minutes: silent failures
         except Exception:
             logger.exception("disk or digest check failed")
+        try:
+            self._access.check()  # every 5 minutes: who got into the Pi
+        except Exception:
+            logger.exception("access check failed")
         job = self._db.claim_job(self._now())
         if job is None:
             return False

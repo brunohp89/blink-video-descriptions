@@ -3,7 +3,7 @@
   <button id="push-toggle" class="icon-button" type="button" hidden aria-label="Notifiche">🔔</button>
 </header>
 <nav class="tabs" aria-label="Sezioni">
-  <a class="tab{% if tab == 'video' %} active{% endif %}" href="/">Video</a>
-  <a class="tab{% if tab == 'cerca' %} active{% endif %}" href="/cerca">Cerca</a>
-  <a class="tab{% if tab == 'diagnostica' %} active{% endif %}" href="/diagnostica">Diagnostica</a>
+  <a class="tab{% if tab == 'video' %} active{% endif %}" href="/"{% if tab == 'video' %} aria-current="page"{% endif %}>Video{% if tab == 'video' %}<span class="tab-indicator"></span>{% endif %}</a>
+  <a class="tab{% if tab == 'cerca' %} active{% endif %}" href="/cerca"{% if tab == 'cerca' %} aria-current="page"{% endif %}>Cerca{% if tab == 'cerca' %}<span class="tab-indicator"></span>{% endif %}</a>
+  <a class="tab{% if tab == 'diagnostica' %} active{% endif %}" href="/diagnostica"{% if tab == 'diagnostica' %} aria-current="page"{% endif %}>Diagnostica{% if tab == 'diagnostica' %}<span class="tab-indicator"></span>{% endif %}</a>
 </nav>

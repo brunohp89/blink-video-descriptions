@@ -13,7 +13,7 @@ import sqlite3
 import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -82,7 +82,8 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
     auth TEXT NOT NULL,
     user_agent TEXT,
     created_at TEXT NOT NULL,
-    digest INTEGER NOT NULL DEFAULT 1   -- this phone wants the evening digest
+    digest INTEGER NOT NULL DEFAULT 1,  -- this phone wants the evening digest
+    system INTEGER NOT NULL DEFAULT 0   -- and the system alerts (off: clips only)
 );
 
 CREATE TABLE IF NOT EXISTS notifications (
@@ -137,6 +138,19 @@ CREATE TABLE IF NOT EXISTS extra_costs (
     kind TEXT NOT NULL,
     cost_usd REAL NOT NULL
 );
+
+-- Logins to the web app, ok or wrong password (read by access.py). Address, country
+-- and Cloudflare Access account come from Cloudflare's headers. Kept 90 days.
+CREATE TABLE IF NOT EXISTS web_logins (
+    id INTEGER PRIMARY KEY,
+    created_at TEXT NOT NULL,
+    ok INTEGER NOT NULL,
+    ip TEXT NOT NULL,
+    country TEXT,
+    email TEXT,
+    agent TEXT
+);
+CREATE INDEX IF NOT EXISTS web_logins_at ON web_logins (created_at);
 
 -- Small key/value state (e.g. which balance snapshot already raised an alert).
 CREATE TABLE IF NOT EXISTS settings (
@@ -197,6 +211,20 @@ class Job:
     clip_id: int
     kind: str
     attempts: int
+
+
+# Notifications about the system rather than the clips: only to the phones that want
+# them (Diagnostica > Notifiche su questo telefono). The watchdog applies the same rule.
+SYSTEM_CATEGORIES = frozenset({"system", "health", "security"})
+
+
+@dataclass(frozen=True)
+class WebLogin:
+    at: datetime
+    ok: bool
+    ip: str
+    country: str | None
+    email: str | None
 
 
 @dataclass(frozen=True)
@@ -318,17 +346,23 @@ class Database:
 
     def _migrate(self) -> None:
         """Columns added after the first release (CREATE TABLE IF NOT EXISTS skips them)."""
-        columns = {r["name"] for r in self._conn.execute("PRAGMA table_info(notifications)")}
-        if "event_tag" not in columns:
-            self._conn.execute("ALTER TABLE notifications ADD COLUMN event_tag TEXT")
-        columns = {r["name"] for r in self._conn.execute("PRAGMA table_info(feedback)")}
-        if "author" not in columns:
-            self._conn.execute("ALTER TABLE feedback ADD COLUMN author TEXT")
-        columns = {r["name"] for r in self._conn.execute("PRAGMA table_info(push_subscriptions)")}
-        if "digest" not in columns:
-            self._conn.execute(
-                "ALTER TABLE push_subscriptions ADD COLUMN digest INTEGER NOT NULL DEFAULT 1"
-            )
+        self._add_column("notifications", "event_tag", "TEXT")
+        self._add_column("feedback", "author", "TEXT")
+        self._add_column("push_subscriptions", "digest", "INTEGER NOT NULL DEFAULT 1")
+        # Off on every phone, also those already there.
+        self._add_column("push_subscriptions", "system", "INTEGER NOT NULL DEFAULT 0")
+
+    def _add_column(self, table: str, column: str, definition: str) -> None:
+        columns = {r["name"] for r in self._conn.execute(f"PRAGMA table_info({table})")}
+        if column in columns:
+            return
+        try:
+            self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+        except sqlite3.OperationalError as exc:
+            # The service opens the database from several threads at start: another one
+            # may have added the column between the check and the ALTER.
+            if "duplicate column name" not in str(exc):
+                raise
 
     def close(self) -> None:
         self._conn.close()
@@ -776,6 +810,35 @@ class Database:
             (to_iso(now), kind, cost_usd),
         )
 
+    def add_web_login(
+        self,
+        now: datetime,
+        ok: bool,
+        ip: str,
+        country: str | None = None,
+        email: str | None = None,
+        agent: str | None = None,
+    ) -> None:
+        self._conn.execute(
+            "DELETE FROM web_logins WHERE created_at < ?", (to_iso(now - timedelta(days=90)),)
+        )
+        self._conn.execute(
+            "INSERT INTO web_logins (created_at, ok, ip, country, email, agent)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (to_iso(now), int(ok), ip[:64], country, email, (agent or "")[:200] or None),
+        )
+
+    def web_logins(self, since: datetime) -> list[WebLogin]:
+        rows = self._conn.execute(
+            "SELECT created_at, ok, ip, country, email FROM web_logins"
+            " WHERE created_at >= ? ORDER BY created_at",
+            (to_iso(since),),
+        )
+        return [
+            WebLogin(from_iso(r["created_at"]), bool(r["ok"]), r["ip"], r["country"], r["email"])
+            for r in rows
+        ]
+
     # --- diagnostics -----------------------------------------------------------------
 
     def usage_by_model(self, start_utc: datetime | None = None) -> list[ModelUsage]:
@@ -942,19 +1005,34 @@ class Database:
         )
 
     def push_subscriptions(self, category: str | None = None) -> list[PushSubscription]:
-        """Phones to notify; for the ``digest`` category only those that want it."""
+        """Phones to notify. Clips go to every phone; the system alerts
+        (``SYSTEM_CATEGORIES``) only to the phones that turned them on. The evening
+        digest comes in two versions: ``digest`` with the system line, for the phones
+        that want system alerts, and ``digest-clips`` without it, for the others."""
         sql = "SELECT endpoint, p256dh, auth FROM push_subscriptions"
         if category == "digest":
-            sql += " WHERE digest = 1"
+            sql += " WHERE digest = 1 AND system = 1"
+        elif category == "digest-clips":
+            sql += " WHERE digest = 1 AND system = 0"
+        elif category in SYSTEM_CATEGORIES:
+            sql += " WHERE system = 1"
         rows = self._conn.execute(sql)
         return [PushSubscription(r["endpoint"], r["p256dh"], r["auth"]) for r in rows]
 
     def push_prefs(self, endpoint: str) -> dict[str, bool] | None:
         """Preferences of one phone (by its push endpoint); None if not subscribed."""
         row = self._conn.execute(
-            "SELECT digest FROM push_subscriptions WHERE endpoint = ?", (endpoint,)
+            "SELECT digest, system FROM push_subscriptions WHERE endpoint = ?", (endpoint,)
         ).fetchone()
-        return None if row is None else {"digest": bool(row["digest"])}
+        return (
+            None if row is None else {"digest": bool(row["digest"]), "system": bool(row["system"])}
+        )
+
+    def set_push_system(self, endpoint: str, wanted: bool) -> bool:
+        cur = self._conn.execute(
+            "UPDATE push_subscriptions SET system = ? WHERE endpoint = ?", (int(wanted), endpoint)
+        )
+        return cur.rowcount > 0
 
     def set_push_digest(self, endpoint: str, wanted: bool) -> bool:
         cur = self._conn.execute(

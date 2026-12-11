@@ -129,9 +129,13 @@
     <h2>Notifiche su questo telefono</h2>
     <label class="toggle-row">
       <span>Riepilogo serale<span class="muted small"> · {{ digest_at }}</span></span>
-      <input id="pref-digest" type="checkbox" class="switch">
+      <input id="pref-digest" type="checkbox" class="switch" data-pref="digest">
     </label>
-    <p class="muted small">Vale solo per questo telefono: sull'altro si sceglie dall'app di quel telefono. Le notifiche delle clip e gli avvisi di sistema arrivano sempre.</p>
+    <label class="toggle-row">
+      <span>Avvisi di sistema<span class="muted small"> · problemi del Pi, accessi, credito, spazio, riavvii</span></span>
+      <input id="pref-system" type="checkbox" class="switch" data-pref="system">
+    </label>
+    <p class="muted small">Vale solo per questo telefono: sull'altro si sceglie dall'app di quel telefono. Le notifiche delle clip arrivano sempre; gli avvisi di sistema sono spenti finché non li accendi qui.</p>
   </section>
 
   <section class="panel" id="analisi">
@@ -193,10 +197,45 @@
       <dt>Scheda SD</dt><dd>{% if pi.root_used_percent is not none %}{{ "%.0f"|format(pi.root_used_percent) }}% usata · {{ pi.root_free_gb }} GB liberi{% else %}n/d{% endif %}{% if pi.read_only %} · ⚠️ sola lettura: {{ pi.read_only|join(", ") }}{% endif %}</dd>
       <dt>SSD (USB)</dt><dd>{% for d in pi.usb_storage %}{{ d }}{% if d.endswith(": 480M") %} (USB 2){% endif %}{% if not loop.last %}, {% endif %}{% else %}n/d{% endfor %}</dd>
       <dt>Aggiornamenti</dt><dd>{% if pi.auto_updates is not defined %}n/d{% elif not pi.auto_updates %}automatici spenti{% elif pi.updates_age_days is none %}automatici, mai eseguiti{% elif pi.updates_age_days < 1 %}automatici · ultimo oggi{% else %}automatici · ultimo {{ "%.0f"|format(pi.updates_age_days) }} giorni fa{% endif %}{% if pi.reboot_pending_days is defined and pi.reboot_pending_days is not none %} · riavvio in attesa (stanotte alle 05:10){% endif %}</dd>
+      <dt>Aggiornamento mensile</dt><dd>{% if not upgrade %}primo la prima domenica del mese, alle 04:30{% elif not upgrade.ok %}⚠️ non riuscito il {{ upgrade.local.strftime("%d/%m") }}{% if upgrade.error %}: {{ upgrade.error[:120] }}{% endif %}{% elif upgrade.installed %}{{ upgrade.local.strftime("%d/%m") }} · {{ upgrade.installed|length }} pacchetti{% else %}{{ upgrade.local.strftime("%d/%m") }} · niente da aggiornare{% endif %}</dd>
       <dt>Errori disco 24 h</dt><dd>{{ pi.storage_errors_24h }}{% if pi.usb_resets_24h %} · SSD ricollegato {{ pi.usb_resets_24h }} {{ "volta" if pi.usb_resets_24h == 1 else "volte" }}{% endif %}</dd>
     </dl>
     {% if pi.last_storage_error %}<p class="muted small">Ultimo errore: {{ pi.last_storage_error }}</p>{% endif %}
     <p class="muted small">Aggiornato alle {{ pi.local.strftime("%H:%M") }}, ogni 5 minuti.{% if reboot %}<br>Ultimo riavvio per aggiornamenti: {{ reboot.local.strftime("%d/%m %H:%M") }}{% if reboot.packages %} ({{ reboot.packages[:3]|join(", ") }}{% if reboot.packages|length > 3 %}…{% endif %}){% endif %}.{% endif %}</p>
+    {% else %}
+    <p class="muted">Dati non ancora disponibili.</p>
+    {% endif %}
+  </section>
+
+  <section class="panel" id="accessi">
+    <h2>Accessi</h2>
+    {% if access %}
+    {% set f = access.failures %}
+    <dl class="details flush">
+      <dt>Connessi ora</dt><dd>{% for c in access.connected %}{{ c.label }} da {{ c.peer }}{% if c.network %} ({{ c.network }}){% endif %}{% if not loop.last %}<br>{% endif %}{% else %}nessuno{% endfor %}</dd>
+      <dt>Porte aperte</dt><dd>{% for p in access.listening %}{{ p.label }} ({{ p.port }}{% if not p.everywhere and p.only %}, solo {{ p.only }}{% endif %}){% if not loop.last %}, {% endif %}{% else %}nessuna{% endfor %}</dd>
+      <dt>SSH falliti</dt><dd>{% if not access.ssh_read %}n/d{% else %}{{ f.ssh_24h }} in 24 h · {{ f.ssh_7d }} in 7 giorni{% if f.ssh_24h %} ⚠️{% endif %}{% endif %}</dd>
+      <dt>Password app sbagliate</dt><dd>{{ f.web_24h }} in 24 h · {{ f.web_7d }} in 7 giorni{% if f.web_24h %} ⚠️{% endif %}</dd>
+    </dl>
+    {% if f.top %}
+    <p class="muted small">Tentativi falliti (7 giorni): {% for t in f.top %}{{ t.origin }}{% if t.network %} ({{ t.network }}){% endif %} {{ "SSH" if t.via == "ssh" else "app" }} ×{{ t.count }}{% if not loop.last %}, {% endif %}{% endfor %}</p>
+    {% endif %}
+    <h3 class="subhead">Ultimi accessi riusciti (7 giorni)</h3>
+    {% if access.logins %}
+    <ul class="access-list">
+      {% for l in access.logins %}
+      <li{% if l.new %} class="new"{% endif %}>
+        <strong>{% if l.local %}{{ l.local.strftime("%d/%m %H:%M") }}{% endif %} · {{ {"ssh": "SSH", "teamviewer": "TeamViewer", "web": "App"}[l.via] }}</strong>{% if l.new %} <span class="pill on">nuovo</span>{% endif %}<br>
+        {% if l.via == "ssh" %}{{ l.who }} con {{ l.detail }} da {{ l.origin }}{% if l.network %} ({{ l.network }}){% endif %}
+        {% elif l.via == "teamviewer" %}ID {{ l.origin }} ({{ l.who or "senza nome" }}) · {{ l.detail }}
+        {% else %}{{ l.origin }}{% if l.country %} ({{ l.country }}){% endif %}{% if l.who %} · {{ l.who }}{% endif %}{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="muted small">Nessuno.</p>
+    {% endif %}
+    <p class="muted small">Aggiornato alle {{ access.local.strftime("%H:%M") }}, ogni 5 minuti. Notifica per un accesso da un indirizzo, ID TeamViewer, paese o account mai visti, e per tentativi falliti ripetuti.{% if not access.teamviewer %} TeamViewer: log non trovato.{% endif %}</p>
     {% else %}
     <p class="muted">Dati non ancora disponibili.</p>
     {% endif %}

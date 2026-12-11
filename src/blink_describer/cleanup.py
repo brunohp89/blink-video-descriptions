@@ -266,6 +266,7 @@ class Cleanup:
                 "riprovo la settimana prossima.",
                 priority=4,
                 tags=("warning",),
+                category="system",
             )
         else:
             notification = Notification(
@@ -275,6 +276,7 @@ class Cleanup:
                 "l'unità USB, non farlo prima di averne parlato.",
                 priority=5,
                 tags=("rotating_light",),
+                category="system",
             )
         for notifier in self._notifiers:
             try:

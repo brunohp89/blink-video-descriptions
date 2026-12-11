@@ -95,10 +95,14 @@ def test_all_running_caches_subscriptions(tmp_path: Path) -> None:
     h = Harness(tmp_path)
     db = Database(h.config.paths.db_path)
     db.add_push_subscription(PushSubscription("https://push/a", "k", "a"), None, T0)
+    db.add_push_subscription(PushSubscription("https://push/clips-only", "k", "a"), None, T0)
+    db.set_push_system("https://push/a", True)
     db.close()
     assert h.run() == "ok"
     assert h.sent == [] and h.systemd.starts == 0
-    assert WatchdogState.load(h.state).subscriptions[0]["endpoint"] == "https://push/a"
+    # Only the phones that turned system alerts on.
+    cached = WatchdogState.load(h.state).subscriptions
+    assert [s["endpoint"] for s in cached] == ["https://push/a"]
 
 
 def test_restart_then_restored_notification(tmp_path: Path) -> None:

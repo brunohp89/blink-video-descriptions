@@ -222,6 +222,12 @@ health:
   pi_usb_resets_24h: 3       # SSD disconnections in a day
   pi_updates_max_days: 7     # automatic updates not run (deploy/auto-updates.sh)
   pi_reboot_pending_days: 3  # an update waiting for the nightly reboot
+  # Who gets into the Pi (Diagnostica > Accessi): SSH, TeamViewer and app logins, open
+  # ports. Push for a login from an address, TeamViewer ID, country or Cloudflare
+  # account never seen before, and for repeated failures.
+  access_checks: true
+  ssh_fail_alert: 5          # failed SSH logins from one address in 24 hours
+  web_fail_alert: 3          # wrong app passwords in 24 hours
 
 # Space alerts and the weekly cleanup of the Sync Module's drive (the SSD archive is
 # never deleted).
