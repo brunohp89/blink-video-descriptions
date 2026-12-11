@@ -300,6 +300,15 @@ external healthchecks.io heartbeat; security hardening after a white-box review;
 nightly encrypted Google Drive backup (rclone crypt, `drive.file` scope, own client ID
 because rclone's shared one is retired in 2026; settings, secrets, database, last 30
 days of clips; `docs/BACKUP.md`).
+Planned, waiting for enough 👎 feedback clips (decided 2026-12-11): one comparison round
+on the labelled Phase 0a clips plus the badly described ones, same metrics (notify
+recall, species, cost per clip). Candidates and official prices on 2026-12-11:
+Gemini 4 Hydrogen ($1.50/$7.50, current), Neon ($3/$15), Carbon ($4/$20), all with
+native video; Claude Haiku 5.5 ($0.10/$0.50) and Sonnet 5.5 ($2/$10) on keyframes
+(images only, about 780 tokens per 1024x576 frame; needs a Console API key, separate
+from a claude.ai subscription); optionally an OpenAI model once its image support is
+confirmed (gpt-6-luna $0.10/$0.50, gpt-6.1-terra $1/$5). Frames miss events between
+them, video does not: weigh that in the result.
 Dropped: `/hint` from notif-control. Open: a USB 3
 cable for the T7, using the collected feedback to tune prompts and the chain.
 Day-to-day operation: `docs/OPERATIONS.md`.
