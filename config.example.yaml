@@ -220,6 +220,8 @@ health:
   pi_mem_free_percent: 10    # for 15 minutes
   pi_root_percent: 90        # SD card
   pi_usb_resets_24h: 3       # SSD disconnections in a day
+  pi_updates_max_days: 7     # automatic updates not run (deploy/auto-updates.sh)
+  pi_reboot_pending_days: 3  # an update waiting for the nightly reboot
 
 # Space alerts and the weekly cleanup of the Sync Module's drive (the SSD archive is
 # never deleted).

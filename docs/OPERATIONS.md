@@ -197,13 +197,17 @@ stuck services. Two automatic reboots exist, both only when needed:
   blink_describer.reboot --dry-run` tells whether it would.
 
 Security updates install themselves with `unattended-upgrades` (Debian security
-repository; it never reboots by itself, the timer above does):
+repository, every morning around 06:00-07:00; it never reboots by itself, the timer
+above does it the next night). Turn it on once:
 
 ```bash
-sudo apt update && sudo apt install -y unattended-upgrades
-sudo dpkg-reconfigure -plow unattended-upgrades   # answer Yes
-sudo unattended-upgrade --dry-run --debug 2>&1 | tail -20
+sudo bash /opt/blink-describer/deploy/auto-updates.sh
 ```
+
+Diagnostica > Raspberry Pi shows when the updates last ran and whether a reboot is
+waiting. Alerts: "aggiornamenti fermi" when they have not run for
+`health.pi_updates_max_days` (7), "riavvio in attesa" when the nightly reboot kept
+being put off for `health.pi_reboot_pending_days` (3).
 
 Kernel and firmware come from the Raspberry Pi repository, which the default
 `unattended-upgrades` setup does not cover: once a month run

@@ -189,3 +189,37 @@ def test_critical_temperature_history_ping_and_digest(tmp_path: Path) -> None:
     monitor.check()
     snapshot = json.loads(db.get_setting("pi_status") or "{}")
     assert (snapshot["temp_min_24h"], snapshot["temp_max_24h"]) == (51.0, 51.0)
+
+
+def test_automatic_updates_and_pending_reboot(tmp_path: Path) -> None:
+    import os
+
+    from blink_describer.pihealth import read_updates
+
+    conf, stamp, flag = tmp_path / "20auto", tmp_path / "stamp", tmp_path / "reboot-required"
+    now = 1_800_000_000.0
+    status = PiStatus()
+    read_updates(status, conf, stamp, flag, now=now)
+    assert not status.auto_updates and status.reboot_pending_days is None
+    assert pi_problems(status, CFG) == {}  # updates off: no alert about them
+
+    conf.write_text('APT::Periodic::Unattended-Upgrade "1";\n')
+    stamp.write_text("")
+    os.utime(stamp, (now - 2 * 86400, now - 2 * 86400))
+    flag.write_text("")
+    os.utime(flag, (now - 86400, now - 86400))
+    read_updates(status, conf, stamp, flag, now=now)
+    assert status.auto_updates and status.updates_age_days == 2.0
+    assert status.reboot_pending_days == 1.0
+    assert pi_problems(status, CFG) == {}  # recent run, reboot waiting only 1 day
+
+    os.utime(stamp, (now - 9 * 86400, now - 9 * 86400))
+    os.utime(flag, (now - 4 * 86400, now - 4 * 86400))
+    read_updates(status, conf, stamp, flag, now=now)
+    found = pi_problems(status, CFG)
+    assert "da 9 giorni" in found["pi_updates"][0]
+    assert "da 4 giorni" in found["pi_reboot_pending"][0]
+
+    stamp.unlink()
+    read_updates(status, conf, stamp, flag, now=now)
+    assert "mai riusciti" in pi_problems(status, CFG)["pi_updates"][0]

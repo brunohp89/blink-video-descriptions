@@ -28,6 +28,11 @@ from blink_describer.config import HealthConfig
 THROTTLED_SYSFS = Path("/sys/devices/platform/soc/soc:firmware/get_throttled")
 THERMAL = Path("/sys/class/thermal/thermal_zone0/temp")
 USB_DEVICES = Path("/sys/bus/usb/devices")
+# Automatic updates (deploy/auto-updates.sh): apt touches the stamp after each
+# successful daily refresh; Debian creates the flag when an update needs a reboot.
+AUTO_UPDATES_CONF = Path("/etc/apt/apt.conf.d/20auto-upgrades")
+UPDATE_STAMP = Path("/var/lib/apt/periodic/update-success-stamp")
+REBOOT_REQUIRED = Path("/run/reboot-required")
 
 UNDER_VOLTAGE_NOW, CAPPED_NOW, THROTTLED_NOW, SOFT_TEMP_NOW = 0x1, 0x2, 0x4, 0x8
 UNDER_VOLTAGE_BOOT, THROTTLED_BOOT = 0x10000, 0x40000
@@ -62,6 +67,9 @@ class PiStatus:
     storage_errors_24h: int = 0
     usb_resets_24h: int = 0
     last_storage_error: str = ""
+    auto_updates: bool = False
+    updates_age_days: float | None = None  # since the last successful daily update run
+    reboot_pending_days: float | None = None  # None: no update waiting for a reboot
 
     def to_dict(self) -> dict[str, object]:
         return asdict(self)
@@ -183,6 +191,7 @@ def read_status(watched_mounts: list[str]) -> PiStatus:
     if mounts := _read(Path("/proc/mounts")):
         status.read_only = read_only_mounts(mounts, watched_mounts)
     status.usb_storage = usb_storage_speeds()
+    read_updates(status)
     log = _run(["journalctl", "-k", "--since", "24 hours ago", "--no-pager", "-o", "cat"])
     if log:
         under, errors, resets, last = count_kernel_events(log)
@@ -249,6 +258,26 @@ def pi_problems(status: PiStatus, cfg: HealthConfig) -> dict[str, Problem]:
             "controlla cavo e alimentazione.",
             timedelta(0),
         )
+    if status.auto_updates and (
+        status.updates_age_days is None or status.updates_age_days > cfg.pi_updates_max_days
+    ):
+        since = (
+            f"da {status.updates_age_days:.0f} giorni"
+            if status.updates_age_days is not None
+            else "mai riusciti"
+        )
+        found["pi_updates"] = (
+            f"Aggiornamenti automatici fermi ({since}): controlla con "
+            "systemctl status apt-daily.timer e sudo unattended-upgrade --dry-run.",
+            timedelta(0),
+        )
+    pending = status.reboot_pending_days
+    if pending is not None and pending > cfg.pi_reboot_pending_days:
+        found["pi_reboot_pending"] = (
+            f"Un aggiornamento aspetta il riavvio da {pending:.0f} giorni (riavvio notturno "
+            "sempre rimandato): riavvia tu con sudo reboot in un momento tranquillo.",
+            timedelta(0),
+        )
     used = status.root_used_percent
     if used is not None and used >= cfg.pi_root_percent:
         found["pi_root_full"] = (
@@ -267,9 +296,34 @@ PI_TITLES = {
     "pi_readonly": "disco in sola lettura",
     "pi_storage": "errori del disco",
     "pi_root_full": "scheda SD piena",
+    "pi_updates": "aggiornamenti fermi",
+    "pi_reboot_pending": "riavvio in attesa",
 }
 
 StatusReader = Callable[[], PiStatus]
+
+
+def read_updates(
+    status: PiStatus,
+    conf: Path = AUTO_UPDATES_CONF,
+    stamp: Path = UPDATE_STAMP,
+    flag: Path = REBOOT_REQUIRED,
+    now: float | None = None,
+) -> None:
+    """Automatic updates on, days since their last run, days a reboot has been waiting."""
+    import time
+
+    current = time.time() if now is None else now
+    text = _read(conf) or ""
+    status.auto_updates = 'Unattended-Upgrade "1"' in text
+    try:
+        status.updates_age_days = round((current - stamp.stat().st_mtime) / 86400, 1)
+    except OSError:
+        status.updates_age_days = None
+    try:
+        status.reboot_pending_days = round((current - flag.stat().st_mtime) / 86400, 1)
+    except OSError:
+        status.reboot_pending_days = None
 
 
 def read_temp() -> float | None:

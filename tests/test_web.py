@@ -1028,7 +1028,9 @@ def test_diagnostics_shows_raspberry_pi(tmp_path: Path, monkeypatch: pytest.Monk
                     "cpus": 4, "uptime_days": 1.5, "root_used_percent": 31.0,
                     "root_free_gb": 19.6, "read_only": [], "under_voltage_24h": 0,
                     "usb_storage": ["Portable SSD T7: 480M"], "storage_errors_24h": 0,
-                    "usb_resets_24h": 1, "last_storage_error": ""}),
+                    "usb_resets_24h": 1, "last_storage_error": "",
+                    "auto_updates": True, "updates_age_days": 0.4,
+                    "reboot_pending_days": 0.2}),
     )  # fmt: skip
     db.close()
     with TestClient(create_app(config, now=lambda: NOW), base_url="https://blink.test") as c:
@@ -1036,6 +1038,7 @@ def test_diagnostics_shows_raspberry_pi(tmp_path: Path, monkeypatch: pytest.Monk
         page = c.get("/diagnostica").text
     assert "<h2>Raspberry Pi</h2>" in page and "54 °C" in page
     assert "°C · 24 h:" not in page  # older snapshot without the range
+    assert "automatici · ultimo oggi · riavvio in attesa (stanotte alle 05:10)" in page
     assert "⚠️ sottotensione dal riavvio, rallentato dal riavvio" in page
     assert "Portable SSD T7: 480M (USB 2)" in page and "ricollegato 1 volta" in page
     assert "0.42 su 4 core" in page and "19.6 GB liberi" in page

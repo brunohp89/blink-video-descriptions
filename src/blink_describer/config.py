@@ -246,6 +246,8 @@ class HealthConfig(_StrictModel):
     pi_mem_free_percent: float = Field(default=10.0, ge=1, le=50)  # for 15 min
     pi_root_percent: float = Field(default=90.0, ge=50, le=99)  # SD card usage
     pi_usb_resets_24h: int = Field(default=3, ge=1)  # SSD reconnections in 24 h
+    pi_updates_max_days: int = Field(default=7, ge=2)  # automatic updates not run
+    pi_reboot_pending_days: int = Field(default=3, ge=1)  # update waiting for a reboot
 
     @model_validator(mode="after")
     def _critical_above_warning(self) -> Self:
