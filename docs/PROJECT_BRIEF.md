@@ -309,8 +309,8 @@ native video; Claude Haiku 5.5 ($0.10/$0.50) and Sonnet 5.5 ($2/$10) on keyframe
 from a claude.ai subscription); optionally an OpenAI model once its image support is
 confirmed (gpt-6-luna $0.10/$0.50, gpt-6.1-terra $1/$5). Frames miss events between
 them, video does not: weigh that in the result.
-Dropped: `/hint` from notif-control. Open: a USB 3
-cable for the T7, using the collected feedback to tune prompts and the chain.
+Dropped: `/hint` from notif-control. Done 2026-12-12: the T7 runs at 5000M on a USB 3 cable (one
+blue port of the Pi does not work at USB 3). Open: using the collected feedback to tune prompts and the chain.
 Day-to-day operation: `docs/OPERATIONS.md`.
 
 **Phase 1: MVP pipeline (started 2026-12-08, done)**
