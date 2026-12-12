@@ -166,6 +166,7 @@ def test_clip_page_and_media(client: TestClient) -> None:
     page = client.get("/clip/1").text
     assert 'src="/media/clip/1"' in page and "Un cane attraversa la terrazza." in page
     assert "Google Gemini" in page
+    assert 'data-back-clip="1"' in page  # app.js sends it back to the list it came from
     video = client.get("/media/clip/1", headers={"Range": "bytes=0-99"})
     assert video.status_code == 206 and len(video.content) == 100
     assert client.get("/media/thumb/1").content == b"\xff\xd8thumb"

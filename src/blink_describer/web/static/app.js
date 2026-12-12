@@ -395,6 +395,98 @@ function setupTabSwipe() {
   });
 }
 
+// Back from a clip to the list it was opened from, at the same place: the clip tapped
+// stays where it was on the screen (by clip, not by pixels, so clips that arrived at the
+// top meanwhile do not shift it). Works with the "‹" link and the phone's back gesture.
+const LIST_RETURN = "list-return";
+
+function savedReturn() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(LIST_RETURN) || "null");
+    if (saved && Date.now() - saved.at < 6 * 3600 * 1000) return saved;
+  } catch (error) {
+    // storage blocked or garbled
+  }
+  return null;
+}
+
+function setupListReturn() {
+  const cards = document.querySelectorAll("a.card[href^='/clip/']");
+  const here = location.pathname + location.search;
+  for (const card of cards) {
+    card.addEventListener("click", () => {
+      try {
+        sessionStorage.setItem(LIST_RETURN, JSON.stringify({
+          url: here,
+          clip: card.getAttribute("href"),
+          offset: card.getBoundingClientRect().top,
+          scroll: window.scrollY,
+          at: Date.now(),
+        }));
+      } catch (error) {
+        // no storage: the list opens at the top, as before
+      }
+    });
+  }
+  if (!cards.length) return;
+  // We place the page ourselves; restored from memory (bfcache) it keeps its scroll anyway.
+  if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+  const entry = performance.getEntriesByType("navigation")[0];
+  const kind = entry ? entry.type : "navigate";
+
+  // A reload (e.g. after pausing the AI) stays where it was.
+  window.addEventListener("pagehide", () => {
+    try {
+      sessionStorage.setItem("list-scroll", JSON.stringify({ url: here, scroll: window.scrollY }));
+    } catch (error) {
+      // nothing to keep
+    }
+  });
+  if (kind === "reload") {
+    try {
+      const last = JSON.parse(sessionStorage.getItem("list-scroll") || "null");
+      if (last && last.url === here) window.scrollTo(0, last.scroll);
+    } catch (error) {
+      // start at the top
+    }
+    return;
+  }
+
+  const saved = savedReturn();
+  if (!saved || saved.url !== here) return;
+  if (referrerPath() !== saved.clip && kind !== "back_forward") return;  // e.g. a tab tap
+  const card = document.querySelector(`a.card[href="${CSS.escape(saved.clip)}"]`);
+  const top = card ? window.scrollY + card.getBoundingClientRect().top - saved.offset : saved.scroll;
+  window.scrollTo(0, Math.max(0, top));
+}
+
+function referrerPath(withQuery = false) {
+  try {
+    const url = new URL(document.referrer);
+    if (url.origin !== location.origin) return "";
+    return withQuery ? url.pathname + url.search : url.pathname;
+  } catch (error) {
+    return "";  // no referrer
+  }
+}
+
+function setupBackLink() {
+  const link = document.querySelector("[data-back-clip]");
+  if (!link) return;
+  const saved = savedReturn();
+  if (!saved || saved.clip !== `/clip/${link.dataset.backClip}`) return;  // e.g. from a push
+  link.href = saved.url;  // the list it came from, with its filters or search
+  if (saved.url.startsWith("/cerca")) link.textContent = "‹ Cerca";
+  link.addEventListener("click", (event) => {
+    if (referrerPath(true) === saved.url && history.length > 1) {
+      event.preventDefault();
+      history.back();  // the very same page, kept in memory by the browser when it can
+    }
+  });
+}
+
+setupListReturn();
+setupBackLink();
 setupTabSwipe();
 setupPauseToggles();
 setupDescribeButton();

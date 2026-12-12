@@ -2,7 +2,7 @@
 {% block page_title %}{{ clip.camera or "Camera" }} {{ local.strftime("%H:%M") }} · {{ title }}{% endblock %}
 {% block body %}
 <header class="topbar">
-  <a class="back" href="{{ back }}" aria-label="Indietro">‹ {{ day_label }}</a>
+  <a class="back" href="{{ back }}" aria-label="Indietro" data-back-clip="{{ clip.id }}">‹ {{ day_label }}</a>
 </header>
 <main class="clip">
   <video class="player" src="/media/clip/{{ clip.id }}" controls playsinline preload="metadata"
