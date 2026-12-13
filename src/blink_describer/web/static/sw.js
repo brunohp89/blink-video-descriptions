@@ -14,7 +14,9 @@ self.addEventListener("push", (event) => {
   const options = {
     body: data.body || "",
     icon: "/static/icon-192.png",
-    badge: "/static/icon-192.png",
+    // Android draws the badge (status bar, notification header) as a silhouette of its
+    // opaque pixels: a white ring and dot on transparent, not the full-colour icon.
+    badge: "/static/badge-96.png",
     tag: data.tag || undefined,
     // Same tag: the new notification replaces the old one, silently when renotify is false.
     renotify: Boolean(data.tag) && data.renotify !== false,
