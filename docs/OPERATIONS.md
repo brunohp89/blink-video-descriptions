@@ -161,7 +161,10 @@ under `reference_photos:` in `config.yaml`. They are sent before the clip only t
 describers with `use_reference_photos: true`: the `_ref` candidates
 (`gemini_flash_lite_video_ref`, `gemini_hydrogen_video_ref`, `claude_haiku_frames_ref`)
 run next to the plain ones in the same comparison, to see whether the dachshund stops
-being a cat and whether it starts appearing on empty clips. Only if both look right,
+being a cat and whether it starts appearing on empty clips. With `name: Oliver` a model
+that recognises the dog writes "Oliver attraversa il prato" (the animals tag stays
+`dog`), so "un cane" means another dog; the comparison counts the summaries naming him
+on clips with a dog and on clips without one. Only if both look right,
 set `use_reference_photos: true` on the production describers.
 
 `--list` shows the clips, the backends and an estimated cost and spends nothing; the

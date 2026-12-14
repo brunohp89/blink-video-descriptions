@@ -133,6 +133,9 @@ class ReferencePhotosConfig(_StrictModel):
     relative to the folder the services run in (/opt/blink-describer)."""
 
     description: str = "our own dog"
+    # The animal's name: when a model recognises it, the summary uses the name ("Oliver
+    # attraversa il prato") and any other dog stays "un cane". The animals tag stays dog.
+    name: str | None = Field(default=None, min_length=1, max_length=30)
     files: list[Path] = Field(min_length=1, max_length=6)
     max_width: int = Field(default=512, ge=128, le=1024)
 

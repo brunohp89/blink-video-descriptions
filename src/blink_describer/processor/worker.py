@@ -68,7 +68,7 @@ class Worker:
         self._decisions: dict[int, ThrottleDecision] = {}
         # Photos of the household's animals, read once (sent only to describers with
         # use_reference_photos).
-        self._reference_photos, self._reference_description = reference_photos_for(config)
+        self._references = reference_photos_for(config)
 
     # --- loop --------------------------------------------------------------------
 
@@ -141,8 +141,9 @@ class Worker:
             duration_s=clip.duration_s,
             household=self._config.household,
             animal_guide=self._config.animal_guide,
-            reference_photos=self._reference_photos,
-            reference_description=self._reference_description,
+            reference_photos=self._references.photos,
+            reference_description=self._references.description,
+            reference_name=self._references.name,
         )
 
     def _keyframes(self, clip: ClipRecord, allow_cloud: bool) -> list[Keyframe]:

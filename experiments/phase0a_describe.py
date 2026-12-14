@@ -46,7 +46,12 @@ from blink_describer.describers.base import (
     DescribeResult,
 )
 from blink_describer.describers.factory import build_describer
-from blink_describer.describers.prompt import ClipContext, reference_photos_for
+from blink_describer.describers.prompt import (
+    NO_REFERENCES,
+    ClipContext,
+    References,
+    reference_photos_for,
+)
 from blink_describer.evaluation import (
     ClipLabel,
     LabelError,
@@ -184,7 +189,7 @@ def _prepare_clip(
     root: Path,
     config: AppConfig,
     need_keyframes: bool,
-    references: tuple[tuple[bytes, ...], str | None] = ((), None),
+    references: References = NO_REFERENCES,
 ) -> PreparedClip:
     info = probe(path)
     name = parse_clip_path(path)
@@ -198,8 +203,9 @@ def _prepare_clip(
         duration_s=info.duration_s,
         household=config.household,
         animal_guide=config.animal_guide,
-        reference_photos=references[0],
-        reference_description=references[1],
+        reference_photos=references.photos,
+        reference_description=references.description,
+        reference_name=references.name,
     )
     keyframes: Sequence[Keyframe] = ()
     if need_keyframes:

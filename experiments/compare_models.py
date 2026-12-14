@@ -46,7 +46,12 @@ from blink_describer.config import (
     load_config,
 )
 from blink_describer.describers.base import DescribeRequest, DescribeResult
-from blink_describer.describers.prompt import ClipContext, reference_photos_for
+from blink_describer.describers.prompt import (
+    NO_REFERENCES,
+    ClipContext,
+    References,
+    reference_photos_for,
+)
 from blink_describer.digest import SPECIES_IT
 from blink_describer.evaluation import (
     LABEL_FIELDS,
@@ -163,7 +168,7 @@ def _prepare(
     clip: RatedClip,
     config: AppConfig,
     need_keyframes: bool,
-    references: tuple[tuple[bytes, ...], str | None] = ((), None),
+    references: References = NO_REFERENCES,
 ) -> PreparedClip:
     info = probe(clip.path)
     when = clip.record.recorded_at_utc
@@ -174,8 +179,9 @@ def _prepare(
         duration_s=info.duration_s,
         household=config.household,
         animal_guide=config.animal_guide,
-        reference_photos=references[0],
-        reference_description=references[1],
+        reference_photos=references.photos,
+        reference_description=references.description,
+        reference_name=references.name,
     )
     media = config.media
     keyframes = (
@@ -225,7 +231,9 @@ def _species_word(word: str) -> str | None:
     return None
 
 
-def note_issues(record: FeedbackRecord, people_names: Sequence[str] = ()) -> list[str]:
+def note_issues(
+    record: FeedbackRecord, people_names: Sequence[str] = (), pet_name: str | None = None
+) -> list[str]:
     """Where the comment says something the rated fields do not (Italian, best effort).
 
     A word right after a negation ("non un gatto", "nessuna persona") does not count.
@@ -252,6 +260,8 @@ def note_issues(record: FeedbackRecord, people_names: Sequence[str] = ()) -> lis
             issues.append(f"il commento cita «{word}» ma tra gli animali non c'è {species}")
     if not facts.animals and mentioned(_ANIMAL_GENERIC):
         issues.append("il commento parla di un animale ma il campo animali è vuoto")
+    if pet_name and not facts.animals and mentioned({fold(pet_name)}):
+        issues.append(f"il commento cita {pet_name} ma il campo animali è vuoto")
     if not facts.people_outside and not facts.people_inside and mentioned(_PEOPLE | names):
         issues.append("il commento cita una persona ma persone fuori e dentro sono 0")
     if not facts.vehicles and mentioned(_VEHICLES):
@@ -302,6 +312,33 @@ def species_report(
     return lines if stats else []
 
 
+def name_report(
+    rows: Sequence[tuple[str, ClipLabel, DescribeResult]], name: str | None
+) -> list[str]:
+    """Per backend: how often the summary names the pet on clips labelled with a dog,
+    and how often it names it on clips without one (always wrong)."""
+    if not name:
+        return []
+    key = fold(name)
+    stats: dict[str, list[int]] = defaultdict(lambda: [0, 0, 0])  # dog clips, named, wrong
+    for backend, label, result in rows:
+        if result.description is None:
+            continue
+        named = key in re.findall(r"\w+", fold(result.description.summary))
+        if "dog" in label.animals:
+            stats[backend][0] += 1
+            stats[backend][1] += named
+        elif named:
+            stats[backend][2] += 1
+    lines = [f"{name} in the summary (only models with the reference photos know the name):"]
+    for backend, (dogs, hits, wrong) in stats.items():
+        lines.append(
+            f"  {backend:<30} named on {hits}/{dogs} clips with a dog · "
+            f"on clips without a dog {wrong}"
+        )
+    return lines
+
+
 def _done_pairs(path: Path) -> set[tuple[str, str]]:
     if not path.is_file():
         return set()
@@ -345,7 +382,8 @@ def print_note_issues(clips: Sequence[RatedClip], config: AppConfig) -> int:
     if config.presence is not None:
         names += list(config.presence.phones)
     base = config.web.base_url.rstrip("/") if config.web is not None else ""
-    flagged = [(c, note_issues(c.record, names)) for c in clips]
+    pet = config.reference_photos.name if config.reference_photos is not None else None
+    flagged = [(c, note_issues(c.record, names, pet)) for c in clips]
     flagged = [(c, issues) for c, issues in flagged if issues]
     if not flagged:
         print("Comments: consistent with the rated fields.")
@@ -442,7 +480,7 @@ def run(argv: Sequence[str] | None = None) -> int:
     labels = {c.rel_path: c.label for c in clips}
     references = reference_photos_for(config)
     with_photos = [d.name for d in describers if d.use_reference_photos]
-    if with_photos and not references[0]:
+    if with_photos and not references.photos:
         logger.warning(
             "%s should get reference photos but none were loaded: they run without them "
             "(check reference_photos in config.yaml)",
@@ -486,7 +524,8 @@ def run(argv: Sequence[str] | None = None) -> int:
         scores = score(scored)
         print("\n" + format_metrics(scores, len(clips)))
         write_metrics_csv(base.with_name(base.name + "_metrics.csv"), scores)
-    for line in species_report(species_rows):
+    pet = config.reference_photos.name if config.reference_photos is not None else None
+    for line in [*species_report(species_rows), *name_report(species_rows, pet)]:
         print(line)
     unverified = [n for n in results if _price_flag(config, n) is False]
     if unverified:

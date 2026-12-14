@@ -26,6 +26,7 @@ household: >-
 # included in the backup. Missing files are skipped with a warning.
 # reference_photos:
 #   description: our dog, a small sandy long-haired dachshund
+#   name: Oliver             # when recognised the summary says "Oliver ...", else "un cane"
 #   files:
 #     - reference/dog-day-side.jpg
 #     - reference/dog-night-1.jpg
