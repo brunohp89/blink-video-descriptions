@@ -184,3 +184,64 @@ def test_use_household_false_strips_the_notes() -> None:
     Recorder("with", "m", "keyframes").describe(request)
     Recorder("without", "m", "keyframes", use_household=False).describe(request)
     assert seen == ["A dachshund.", None]
+
+
+def _animal(species: str, summary: str = "Un animale attraversa la terrazza.") -> str:
+    return (
+        f'{{"summary": "{summary}", "people_count": 0, "people_indoor_visible": 0, '
+        f'"vehicles": [], "animals": ["{species}"], "package": false, "activity": "passing", '
+        '"unusual": false, "confidence": 0.8}'
+    )
+
+
+def test_confusable_species_jump_to_the_last_describer() -> None:
+    local = FakeDescriber("local", _animal("cat"), local=True)
+    lite = FakeDescriber("lite", _animal("cat"))
+    strong = FakeDescriber("strong", _animal("dog", "Oliver attraversa la terrazza."))
+    chain = DescriberChain([local, lite, strong], escalate_species=["Cat", "dog", "other"])
+    result = chain.describe(REQUEST)
+    assert result.final is not None and result.final.backend == "strong"
+    assert result.path == "local:species > lite:skipped > strong:found"
+    assert lite.calls == []  # straight to the strongest describer
+
+    # A species not in the list stops as before (an animal notifies).
+    lite = FakeDescriber("lite", _animal("squirrel"))
+    strong = FakeDescriber("strong", _animal("dog"))
+    result = DescriberChain([lite, strong], escalate_species=["cat"]).describe(REQUEST)
+    assert result.path == "lite:found" and strong.calls == []
+
+    # Off by default.
+    lite = FakeDescriber("lite", _animal("cat"))
+    result = DescriberChain([lite, FakeDescriber("strong", _animal("dog"))]).describe(REQUEST)
+    assert result.path == "lite:found"
+
+
+def test_species_check_keeps_the_earlier_answer_when_the_last_cannot_run() -> None:
+    lite = FakeDescriber("lite", _animal("cat"))
+    strong = FakeDescriber("strong", _animal("dog"), available=False)
+    result = DescriberChain([lite, strong], escalate_species=["cat"]).describe(REQUEST)
+    assert result.final is not None and result.final.backend == "lite"
+    assert result.path == "lite:species > strong:unavailable"
+
+    strong = FakeDescriber("strong", None)  # invalid answer
+    result = DescriberChain([lite, strong], escalate_species=["cat"]).describe(REQUEST)
+    assert result.final is not None and result.final.backend == "lite"
+
+    strong = FakeDescriber("strong", _animal("dog"))
+    result = DescriberChain([lite, strong], escalate_species=["cat"]).describe(
+        REQUEST, allow_cloud=False
+    )  # throttled clip: no paid describer at all
+    assert result.final is None and "strong:throttled" in result.path
+
+    # The last describer itself never re-escalates.
+    only = FakeDescriber("only", _animal("cat"))
+    result = DescriberChain([only], escalate_species=["cat"]).describe(REQUEST)
+    assert result.path == "only:found"
+
+
+def test_example_config_species_escalation() -> None:
+    from blink_describer.config import load_config
+
+    config = load_config(Path(__file__).resolve().parents[1] / "config.example.yaml")
+    assert config.pipeline is not None
+    assert config.pipeline.escalate_species == ["cat", "dog", "other"]

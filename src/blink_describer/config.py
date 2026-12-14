@@ -205,6 +205,16 @@ class PipelineConfig(_StrictModel):
     #   quiet:     the describer saw nothing at all
     #   never:     the first valid answer is final
     escalate_when: Literal["no_notify", "quiet", "never"] = "no_notify"
+    # Species the cheaper describers often get wrong: when one of them reports any of
+    # these, the clip goes straight to the last (strongest) describer even if it would
+    # notify. Round 6: Flash-Lite called the household dachshund a cat in 10 of 19 clips,
+    # Hydrogen with the reference photos got all 19 right. Empty: off.
+    escalate_species: list[str] = Field(default_factory=list)
+
+    @field_validator("escalate_species")
+    @classmethod
+    def _lower_species(cls, value: list[str]) -> list[str]:
+        return [v.strip().lower() for v in value if v.strip()]
 
     @model_validator(mode="before")
     @classmethod

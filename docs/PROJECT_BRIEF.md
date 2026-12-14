@@ -309,6 +309,18 @@ native video; Claude Haiku 5.5 ($0.10/$0.50) and Sonnet 5.5 ($2/$10) on keyframe
 from a claude.ai subscription); optionally an OpenAI model once its image support is
 confirmed (gpt-6-luna $0.10/$0.50, gpt-6.1-terra $1/$5). Frames miss events between
 them, video does not: weigh that in the result.
+**Round 6 (2026-12-14, 80 clips rated in the app, `compare_models.py`).** Notify was
+already fine (chain Flash-Lite > Hydrogen: recall 1.00, precision 0.94); the complaints
+were description quality, mostly Flash-Lite's: it called the household dachshund
+(Oliver) a cat in 10 of 19 clips, got the car direction wrong on both such clips and
+saw animals on empty ones. Because an animal notifies, the chain stopped there and
+Hydrogen never saw those clips (chain species accuracy 50%). Hydrogen with 4 reference
+photos of the dog: 19/19 and named; Flash-Lite with the same photos: 19/19 but "Oliver"
+on 8 clips without him. Carbon 19/19 without photos but 6 false people inside; Neon no
+gain; Claude Haiku/Sonnet on keyframes weaker (species 0.63-0.83). **Decided:**
+`escalate_species: [cat, dog, other]` sends such clips straight to Hydrogen with the
+reference photos (~1.4 cents each; simulated 19/19, no false Oliver, notify unchanged);
+replacing Flash-Lite with Hydrogen for every clip was rejected (5-7x the cost).
 Dropped: `/hint` from notif-control. Done 2026-12-12: the T7 runs at 5000M on a USB 3 cable (one
 blue port of the Pi does not work at USB 3). Open: using the collected feedback to tune prompts and the chain.
 Day-to-day operation: `docs/OPERATIONS.md`.

@@ -126,7 +126,7 @@ def test_example_ref_backends_and_cost_estimate(big_photo: Path) -> None:
 
     config = load_config(ROOT / "config.example.yaml")
     assert config.describers["gemini_hydrogen_video_ref"].use_reference_photos
-    assert not config.describers["gemini_hydrogen_video"].use_reference_photos
+    assert not config.describers["gemini_flash_lite_video"].use_reference_photos
     plain = compare_models.estimate_cost(config, "claude_haiku_frames_ref", 100)
     config = config.model_copy(update={"reference_photos": ReferencePhotosConfig(
         files=[big_photo, big_photo, big_photo])})  # fmt: skip

@@ -52,4 +52,5 @@ def build_chain(config: AppConfig) -> DescriberChain:
         policy=config.notifications,
         stop_when_home=active is not None and active.skip_escalation_when_home,
         notify_indoor_when_away=active is not None and active.notify_indoor_when_away,
+        escalate_species=config.pipeline.escalate_species,
     )

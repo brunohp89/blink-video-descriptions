@@ -12,6 +12,13 @@ Example: ``[lmstudio_pc, gemini_flash_lite_video, gemini_hydrogen_video]`` runs 
 local model when the PC is free, otherwise starts from Flash-Lite, and only calls
 Hydrogen for clips that the previous models would not notify.
 
+Species check (``escalate_species``, e.g. ``[cat, dog, other]``): when a describer
+before the last reports one of these species, the clip goes straight to the last
+(strongest) describer, even if it would notify, and the describers in between are
+skipped. The cheap model's species often are wrong (the household dog as a cat);
+the last describer, given the reference photos, settles it. If the last one is not
+available, throttled or fails, the earlier answer stands.
+
 Presence (``someone_home``, from the phones on the home Wi-Fi): with
 ``stop_when_home``, while someone is home a clip stops at the first cloud describer
 (Flash-Lite) when it would not notify and shows only people inside (almost always one
@@ -91,6 +98,7 @@ class DescriberChain:
         policy: NotificationPolicyConfig | None = None,
         stop_when_home: bool = False,
         notify_indoor_when_away: bool = False,
+        escalate_species: Sequence[str] = (),
     ) -> None:
         if not describers:
             raise ValueError("a describer chain needs at least one describer")
@@ -99,6 +107,7 @@ class DescriberChain:
         self._policy = policy or NotificationPolicyConfig()
         self._stop_when_home = stop_when_home
         self._notify_indoor_when_away = notify_indoor_when_away
+        self._escalate_species = frozenset(s.lower() for s in escalate_species)
 
     def needs_keyframes(self, allow_cloud: bool = True) -> bool:
         """Whether any describer that may run takes keyframes (so they must be extracted)."""
@@ -154,7 +163,11 @@ class DescriberChain:
         ``someone_home`` is the presence at recording time (None: unknown or not used)."""
         steps: list[ChainStep] = []
         final: DescribeResult | None = None
-        for describer in self._describers:
+        last = len(self._describers) - 1
+        index = -1
+        while index < last:
+            index += 1
+            describer = self._describers[index]
             if not allow_cloud and not describer.local:
                 steps.append(ChainStep(describer.name, None, "throttled"))
                 continue
@@ -169,6 +182,13 @@ class DescriberChain:
                 steps.append(ChainStep(describer.name, result, "failed"))
                 continue
             final = result
+            species = self._escalate_species & {a.lower() for a in result.description.animals}
+            if species and index < last:
+                steps.append(ChainStep(describer.name, result, "species"))
+                for skipped in self._describers[index + 1 : last]:
+                    steps.append(ChainStep(skipped.name, None, "skipped"))
+                index = last - 1
+                continue
             reason = self._escalate(result.description, request, someone_home)
             if reason == "home" and describer.local:
                 # The free local model never stops the chain: the first cloud describer

@@ -161,7 +161,9 @@ under `reference_photos:` in `config.yaml`. They are sent before the clip only t
 describers with `use_reference_photos: true`: the `_ref` candidates
 (`gemini_flash_lite_video_ref`, `gemini_hydrogen_video_ref`, `claude_haiku_frames_ref`)
 run next to the plain ones in the same comparison, to see whether the dachshund stops
-being a cat and whether it starts appearing on empty clips. With `name: Oliver` a model
+being a cat and whether it starts appearing on empty clips (round 6, 2026-12-14: yes on
+Hydrogen, 19/19 and named; no on Flash-Lite, which then saw him on 8 clips without him,
+so the photos go to Hydrogen only, with `pipeline.escalate_species`). With `name: Oliver` a model
 that recognises the dog writes "Oliver attraversa il prato" (the animals tag stays
 `dog`), so "un cane" means another dog; the comparison counts the summaries naming him
 on clips with a dog and on clips without one. Only if both look right,

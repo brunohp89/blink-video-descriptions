@@ -145,6 +145,10 @@ describers:
     model: gemini-4-hydrogen
     input: video
     thinking_level: low
+    # The last step of the chain: with the reference photos it names the household dog
+    # (round 6: 19/19, Flash-Lite with the same photos saw him on empty clips, so only
+    # here). Costs about twice as much per call (~$0.014).
+    use_reference_photos: true
     # Official: cloud.google.com/model-garden/pricing, Global, standard, checked 2026-12-09
     # (cache read $0.075; cache write $1.875 from 2027-01-12, not used here).
     price_input_per_mtok: 1.50
@@ -240,6 +244,11 @@ pipeline:
     - gemini_flash_lite_video
     - gemini_hydrogen_video
   escalate_when: no_notify   # no_notify | quiet | never
+  # Round 6 (80 rated clips): Flash-Lite called the household dachshund a cat in 10 of
+  # 19 clips; Hydrogen with the reference photos named him right in 19/19. A clip where
+  # a describer sees one of these species goes straight to the last describer (give it
+  # use_reference_photos: true and set reference_photos). About 1.4 cents per such clip.
+  escalate_species: [cat, dog, other]
 
 # Per-camera burst limit for paid analysis. A window opens at a camera's first clip and
 # lasts window_s seconds: the first max_clips clips are analysed, the rest are throttled
