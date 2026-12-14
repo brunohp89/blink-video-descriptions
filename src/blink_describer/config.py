@@ -119,6 +119,9 @@ class AnthropicConfig(_StrictModel):
     # Constrain the answer to the description JSON schema (otherwise the prompt asks for
     # JSON and the tolerant parser reads it).
     structured_output: bool = False
+    # When the API answers that the prepaid credit is used up, the describer counts as
+    # unavailable for this long, so the chain goes on to the next describer at once.
+    pause_after_credit_error_h: float = Field(default=12.0, gt=0)
     price_input_per_mtok: float = Field(ge=0)
     price_output_per_mtok: float = Field(ge=0)
     pricing_verified: bool = False

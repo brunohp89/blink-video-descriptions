@@ -177,6 +177,16 @@ per clip and model), `round6_labels.csv` (the labels from the ratings) and
 done. To simulate chains on the same rows without calling any model:
 `.venv/bin/python experiments/rescore.py --results results/round6.csv --labels results/round6_labels.csv --chain lmstudio_pc,gemini_flash_lite_video,gemini_neon_video`.
 
+## Using up a prepaid Anthropic credit
+
+Put `claude_sonnet_frames` in `pipeline.chain` before `gemini_flash_lite_video`. It
+describes on keyframes, better than Flash-Lite in round 6 (car direction, no phantom
+animals), at about 1 cent per clip; dogs, cats and unknown animals still go on to
+Hydrogen with the photos. When Anthropic answers that the credit is used up, the
+describer is skipped for `pause_after_credit_error_h` (12 h) and the chain goes on with
+Flash-Lite as before; the log says so (`journalctl -u blink-describer | grep credit`).
+Take it out of the chain when you no longer want it.
+
 ## What alerts you
 
 | Problem | Alert |

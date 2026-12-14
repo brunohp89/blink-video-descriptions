@@ -5,6 +5,9 @@ from __future__ import annotations
 import base64
 import logging
 import os
+import re
+import time
+from collections.abc import Callable
 from typing import Any
 
 import anthropic
@@ -28,6 +31,12 @@ from blink_describer.describers.prompt import (
 from blink_describer.describers.schema import description_json_schema
 
 logger = logging.getLogger(__name__)
+
+# The API's answer when the prepaid credit is used up (HTTP 400 "Your credit balance is
+# too low to access the Anthropic API", or a billing-related 402/403).
+_CREDIT_ERROR = re.compile(r"credit balance|purchase credits|billing", re.IGNORECASE)
+# A working model ID is not checked again for this long (no extra call per clip).
+_AVAILABLE_TTL_S = 3600.0
 
 
 def _jpeg_block(jpeg: bytes) -> ContentBlockParam:
@@ -55,6 +64,7 @@ class AnthropicDescriber(BaseDescriber):
         name: str,
         config: AnthropicConfig,
         client: anthropic.Anthropic | None = None,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         super().__init__(
             name=name,
@@ -72,15 +82,36 @@ class AnthropicDescriber(BaseDescriber):
                 )
             client = anthropic.Anthropic(api_key=api_key, timeout=config.timeout_s, max_retries=2)
         self._client = client
+        self._clock = clock
+        self._paused_until = 0.0
+        self._checked_until = 0.0
 
     def is_available(self) -> bool:
-        """Checks that the key works and the model ID exists (free metadata call)."""
+        """False while paused after a credit error; otherwise checks that the key works
+        and the model ID exists (free metadata call, at most once an hour)."""
+        now = self._clock()
+        if now < self._paused_until:
+            return False
+        if now < self._checked_until:
+            return True
         try:
             self._client.models.retrieve(self.model)
         except anthropic.APIError as exc:
             logger.warning("%s: model %r not usable: %s", self.name, self.model, exc)
             return False
+        self._checked_until = now + _AVAILABLE_TTL_S
         return True
+
+    def _pause_if_out_of_credit(self, exc: anthropic.APIError) -> None:
+        status = getattr(exc, "status_code", None)
+        if status in (400, 402, 403) and _CREDIT_ERROR.search(str(exc)):
+            hours = self._config.pause_after_credit_error_h
+            self._paused_until = self._clock() + hours * 3600
+            logger.warning(
+                "%s: Anthropic credit used up, skipped for %.0f h (top up at "
+                "platform.claude.com or take it out of pipeline.chain): %s",
+                self.name, hours, exc,
+            )  # fmt: skip
 
     def _content(self, request: DescribeRequest) -> list[ContentBlockParam]:
         frames = request.keyframes
@@ -115,6 +146,7 @@ class AnthropicDescriber(BaseDescriber):
                 **extra,
             )
         except anthropic.APIError as exc:
+            self._pause_if_out_of_credit(exc)
             raise DescriberError(f"{type(exc).__name__}: {exc}") from exc
 
         usage = Usage(

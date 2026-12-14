@@ -241,6 +241,9 @@ describers:
 pipeline:
   chain:
     - lmstudio_pc
+    # To use up a prepaid Anthropic credit, add claude_sonnet_frames here, before
+    # Flash-Lite (round 6: better descriptions than Flash-Lite, ~1 cent per clip). When
+    # the credit is used up it pauses for 12 h and Flash-Lite takes over by itself.
     - gemini_flash_lite_video
     - gemini_hydrogen_video
   escalate_when: no_notify   # no_notify | quiet | never

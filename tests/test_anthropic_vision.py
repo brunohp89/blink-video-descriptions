@@ -130,5 +130,52 @@ def test_invalid_json_is_retried_once() -> None:
 def test_availability_checks_the_model() -> None:
     describer, _ = _describer([])
     assert describer.is_available()
+    describer, _ = _describer([])
     describer._client.models.missing = True  # type: ignore[attr-defined]
     assert not describer.is_available()
+
+
+def test_credit_used_up_pauses_the_describer_then_it_is_tried_again() -> None:
+    request = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+    out_of_credit = anthropic.BadRequestError(
+        "Error code: 400 - Your credit balance is too low to access the Anthropic API.",
+        response=httpx2.Response(400, request=request),
+        body=None,
+    )
+    clock = [1000.0]
+    config = AnthropicConfig(
+        kind="anthropic", model="claude-sonnet-5-5", price_input_per_mtok=2,
+        price_output_per_mtok=10, pause_after_credit_error_h=12,
+    )  # fmt: skip
+    models = FakeModels()
+    retrieved: list[str] = []
+    original = models.retrieve
+
+    def retrieve(model: str) -> Any:
+        retrieved.append(model)
+        return original(model)
+
+    models.retrieve = retrieve  # type: ignore[method-assign]
+    messages = FakeMessages([out_of_credit, _reply(json.dumps(ANSWER))])
+    client = SimpleNamespace(messages=messages, models=models)
+    describer = AnthropicDescriber("claude", config, client=client, clock=lambda: clock[0])  # type: ignore[arg-type]
+
+    assert describer.is_available() and describer.is_available()
+    assert len(retrieved) == 1  # checked once, not on every clip
+    result = describer.describe(REQUEST)
+    assert not result.ok and "credit balance" in (result.error or "")
+    assert not describer.is_available()  # the chain goes on to the next describer
+    clock[0] += 11 * 3600
+    assert not describer.is_available()
+    clock[0] += 2 * 3600  # after 12 h it is tried again (e.g. after a top-up)
+    assert describer.is_available() and describer.describe(REQUEST).ok
+
+
+def test_other_errors_do_not_pause() -> None:
+    request = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+    overloaded = anthropic.InternalServerError(
+        "overloaded", response=httpx2.Response(529, request=request), body=None
+    )
+    describer, _ = _describer([overloaded])
+    assert not describer.describe(REQUEST).ok
+    assert describer.is_available()
