@@ -151,6 +151,10 @@ sudo .venv/bin/python -m experiments.compare_models --list --backends gemini_hyd
 sudo .venv/bin/python -m experiments.compare_models --backends gemini_flash_lite_video,gemini_hydrogen_video,gemini_neon_video,gemini_carbon_video,claude_haiku_frames,claude_sonnet_frames --out results/round6
 ```
 
+Before anything else it checks the comments against the rated fields ("era una volpe"
+with no animal ticked, "c'era il postino" with nobody outside, a negation such as "non
+un gatto" excepted) and lists the clips to fix in the app, with their link: a wrong
+label would penalise every model. `--check-notes` shows only that list.
 `--list` shows the clips, the backends and an estimated cost and spends nothing; the
 real run asks before spending (`--yes` skips the question). `--only wrong` uses only
 the 👎 clips, `--limit 10` a first small batch. Results: `results/round6.csv` (one row

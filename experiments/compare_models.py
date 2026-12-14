@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import csv
 import logging
+import re
 import sys
 from collections import defaultdict
 from collections.abc import Sequence
@@ -46,6 +47,7 @@ from blink_describer.config import (
 )
 from blink_describer.describers.base import DescribeRequest, DescribeResult
 from blink_describer.describers.prompt import ClipContext
+from blink_describer.digest import SPECIES_IT
 from blink_describer.evaluation import (
     LABEL_FIELDS,
     ClipLabel,
@@ -55,7 +57,7 @@ from blink_describer.evaluation import (
     write_metrics_csv,
 )
 from blink_describer.media import MediaError, extract_keyframes, probe
-from blink_describer.storage import Database, FeedbackRecord
+from blink_describer.storage import Database, FeedbackRecord, fold
 from experiments.phase0a_describe import (
     CSV_FIELDS,
     PreparedClip,
@@ -103,6 +105,11 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         help="show the rated clips, the backends and the estimated cost, then exit",
     )
     parser.add_argument("--yes", action="store_true", help="do not ask before spending")
+    parser.add_argument(
+        "--check-notes",
+        action="store_true",
+        help="only list ratings whose comment contradicts the rated fields, then exit",
+    )
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args(argv)
     if args.limit is not None and args.limit < 1:
@@ -180,6 +187,79 @@ def _prepare(clip: RatedClip, config: AppConfig, need_keyframes: bool) -> Prepar
     )
 
 
+# --- consistency of the comments with the rated facts ------------------------------
+
+_NEGATIONS = {"non", "no", "nessun", "nessuno", "nessuna", "niente", "nulla", "senza", "neanche"}
+_EXTRA_SPECIES = {
+    "bassotto": "dog", "cagnolino": "dog", "cagnolina": "dog", "cucciolo": "dog",
+    "gattino": "cat", "micio": "cat", "moffetta": "skunk", "capriolo": "deer",
+    "daino": "deer", "uccellino": "bird", "piccione": "bird", "corvo": "bird",
+}  # fmt: skip
+_PEOPLE = {
+    "persona", "persone", "uomo", "donna", "bambino", "bambina", "bambini", "ragazzo",
+    "ragazza", "ragazzi", "postino", "corriere", "fattorino", "qualcuno", "gente", "signore",
+    "signora", "ladro", "intruso", "giardiniere", "operaio",
+}  # fmt: skip
+_VEHICLES = {
+    "auto", "macchina", "furgone", "furgoncino", "camion", "moto", "motorino", "scooter",
+    "bici", "bicicletta", "veicolo", "pickup", "suv", "van", "trattore", "tosaerba",
+}  # fmt: skip
+_PACKAGE = {"pacco", "pacchi", "pacchetto", "scatola", "busta", "consegna", "consegnato"}
+_ANIMAL_GENERIC = {"animale", "animali", "bestia"}
+_NOTHING = re.compile(r"\bnon c ?era (niente|nulla|nessuno)\b|\bvuot[ao]\b|\bnessuna attivita\b")
+
+
+def _species_word(word: str) -> str | None:
+    if word in _EXTRA_SPECIES:
+        return _EXTRA_SPECIES[word]
+    for species, names in SPECIES_IT.items():
+        if species != "other" and (word == species or word in {fold(n) for n in names}):
+            return species
+    return None
+
+
+def note_issues(record: FeedbackRecord, people_names: Sequence[str] = ()) -> list[str]:
+    """Where the comment says something the rated fields do not (Italian, best effort).
+
+    A word right after a negation ("non un gatto", "nessuna persona") does not count.
+    """
+    note = record.note or ""
+    if not note.strip():
+        return []
+    words = re.findall(r"\w+", fold(note.replace("'", " ")))
+    facts = record.facts
+    names = {fold(n) for n in people_names}
+
+    def mentioned(match: set[str]) -> bool:
+        return any(
+            w in match and not _NEGATIONS & set(words[max(0, i - 4) : i])
+            for i, w in enumerate(words)
+        )
+
+    issues: list[str] = []
+    for i, word in enumerate(words):
+        species = _species_word(word)
+        if species is None or _NEGATIONS & set(words[max(0, i - 4) : i]):
+            continue
+        if species not in {a.lower() for a in facts.animals}:
+            issues.append(f"il commento cita «{word}» ma tra gli animali non c'è {species}")
+    if not facts.animals and mentioned(_ANIMAL_GENERIC):
+        issues.append("il commento parla di un animale ma il campo animali è vuoto")
+    if not facts.people_outside and not facts.people_inside and mentioned(_PEOPLE | names):
+        issues.append("il commento cita una persona ma persone fuori e dentro sono 0")
+    if not facts.vehicles and mentioned(_VEHICLES):
+        issues.append("il commento cita un veicolo ma il campo veicoli è vuoto")
+    if not facts.package and mentioned(_PACKAGE):
+        issues.append("il commento cita un pacco o una consegna ma il campo pacco è no")
+    anything = (
+        facts.people_outside or facts.people_inside or facts.animals or facts.vehicles
+        or facts.package
+    )  # fmt: skip
+    if anything and _NOTHING.search(" ".join(words)):
+        issues.append("il commento dice che non c'era nulla ma i campi segnano qualcosa")
+    return list(dict.fromkeys(issues))
+
+
 def estimate_cost(config: AppConfig, backend: str, clips: int) -> float | None:
     """Rough dollars for ``clips`` clips on one backend; None for free local models."""
     cfg = config.describers[backend]
@@ -250,6 +330,40 @@ def _price_flag(config: AppConfig, backend: str) -> bool | None:
     return cfg.pricing_verified if isinstance(cfg, GeminiConfig | AnthropicConfig) else None
 
 
+def print_note_issues(clips: Sequence[RatedClip], config: AppConfig) -> int:
+    """Print the ratings whose comment contradicts their fields; returns how many."""
+    names = list(config.web.people) if config.web is not None else []
+    if config.presence is not None:
+        names += list(config.presence.phones)
+    base = config.web.base_url.rstrip("/") if config.web is not None else ""
+    flagged = [(c, note_issues(c.record, names)) for c in clips]
+    flagged = [(c, issues) for c, issues in flagged if issues]
+    if not flagged:
+        print("Comments: consistent with the rated fields.")
+        return 0
+    print(f"\nComments that contradict the rated fields ({len(flagged)} clips):")
+    for clip, issues in flagged:
+        r = clip.record
+        when = (
+            r.recorded_at_utc.astimezone(config.tz).strftime("%d/%m %H:%M")
+            if r.recorded_at_utc
+            else "?"
+        )
+        f = r.facts
+        fields = (
+            f"fuori {f.people_outside}, dentro {f.people_inside}, "
+            f"animali {','.join(f.animals) or '-'}, veicoli {'sì' if f.vehicles else 'no'}, "
+            f"pacco {'sì' if f.package else 'no'}"
+        )
+        print(f"- {when} {r.camera or ''} · {r.author or '?'} · «{r.note}»")
+        print(f"  campi: {fields}")
+        for issue in issues:
+            print(f"  ⚠️ {issue}")
+        if base:
+            print(f"  {base}/clip/{r.clip_id}")
+    return len(flagged)
+
+
 def run(argv: Sequence[str] | None = None) -> int:
     args = _parse_args(argv)
     logging.basicConfig(
@@ -294,7 +408,9 @@ def run(argv: Sequence[str] | None = None) -> int:
         cost = "free (local)" if est is None else f"~${est:.2f}"
         print(f"  {name:<30} {config.describers[name].model:<28} {cost}")
     print(f"Estimated total: ~${total:.2f} (rough: thinking can change it a lot)")
-    if args.list or not clips:
+    if print_note_issues(clips, config) and not args.yes and not args.list:
+        print("Fix those ratings in the app first, or answer y to go on with them as they are.")
+    if args.list or args.check_notes or not clips:
         return 0 if clips else 1
     if (
         not args.yes
