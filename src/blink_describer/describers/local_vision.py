@@ -23,7 +23,13 @@ from blink_describer.describers.base import (
     RawResponse,
     Usage,
 )
-from blink_describer.describers.prompt import SYSTEM_PROMPT, keyframe_label, keyframes_intro
+from blink_describer.describers.prompt import (
+    SYSTEM_PROMPT,
+    keyframe_label,
+    keyframes_intro,
+    reference_intro,
+    reference_label,
+)
 from blink_describer.describers.schema import description_json_schema
 from blink_describer.gpu_guard import GpuGuard
 from blink_describer.lmstudio import model_loaded
@@ -53,6 +59,7 @@ class LocalVisionDescriber(BaseDescriber):
             model=config.model,
             input_mode="keyframes",
             use_household=config.use_household,
+            use_reference_photos=config.use_reference_photos,
         )
         self._config = config
         api_key = os.environ.get(config.api_key_env) if config.api_key_env else None
@@ -112,9 +119,17 @@ class LocalVisionDescriber(BaseDescriber):
 
     def _messages(self, request: DescribeRequest) -> list[ChatCompletionMessageParam]:
         frames = request.keyframes
-        content: list[ChatCompletionContentPartParam] = [
-            {"type": "text", "text": keyframes_intro(request.context, frames)}
-        ]
+        photos = request.context.reference_photos
+        content: list[ChatCompletionContentPartParam] = []
+        if photos:
+            content.append({"type": "text", "text": reference_intro(request.context)})
+            for index, photo in enumerate(photos):
+                encoded = base64.b64encode(photo).decode("ascii")
+                content.append({"type": "text", "text": reference_label(index, len(photos))})
+                content.append(
+                    {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{encoded}"}}
+                )
+        content.append({"type": "text", "text": keyframes_intro(request.context, frames)})
         for index, frame in enumerate(frames):
             encoded = base64.b64encode(frame.jpeg).decode("ascii")
             content.append({"type": "text", "text": keyframe_label(index, len(frames), frame)})

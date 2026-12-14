@@ -97,7 +97,12 @@ class BaseDescriber(ABC):
     max_attempts: int = 2
 
     def __init__(
-        self, name: str, model: str, input_mode: InputMode, use_household: bool = True
+        self,
+        name: str,
+        model: str,
+        input_mode: InputMode,
+        use_household: bool = True,
+        use_reference_photos: bool = False,
     ) -> None:
         self.name = name
         self.model = model
@@ -105,6 +110,8 @@ class BaseDescriber(ABC):
         # Whether the household pet notes are passed to this model. Flash-Lite started
         # reporting the household dog on empty clips when given them (Phase 0a round 5).
         self.use_household = use_household
+        # Whether the household's reference photos are sent before the clip.
+        self.use_reference_photos = use_reference_photos
 
     @abstractmethod
     def is_available(self) -> bool: ...
@@ -120,6 +127,8 @@ class BaseDescriber(ABC):
             raise ValueError(f"{self.name} needs keyframes but the request has none")
         if not self.use_household and request.context.household:
             request = replace(request, context=replace(request.context, household=None))
+        if not self.use_reference_photos and request.context.reference_photos:
+            request = replace(request, context=replace(request.context, reference_photos=()))
 
         started = time.perf_counter()
         usage = Usage()

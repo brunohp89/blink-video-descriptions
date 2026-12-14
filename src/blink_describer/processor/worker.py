@@ -22,7 +22,7 @@ from blink_describer.billing import BalanceMonitor
 from blink_describer.config import AppConfig
 from blink_describer.describers.base import DescribeRequest
 from blink_describer.describers.chain import DescriberChain
-from blink_describer.describers.prompt import ClipContext
+from blink_describer.describers.prompt import ClipContext, reference_photos_for
 from blink_describer.digest import DigestSender
 from blink_describer.disk import DiskMonitor
 from blink_describer.health import HealthMonitor
@@ -66,6 +66,9 @@ class Worker:
         self._access = AccessMonitor(config, db, self._notifiers, now, reader=access_reader)
         # Throttle decisions per clip, so a retried job does not count twice.
         self._decisions: dict[int, ThrottleDecision] = {}
+        # Photos of the household's animals, read once (sent only to describers with
+        # use_reference_photos).
+        self._reference_photos, self._reference_description = reference_photos_for(config)
 
     # --- loop --------------------------------------------------------------------
 
@@ -138,6 +141,8 @@ class Worker:
             duration_s=clip.duration_s,
             household=self._config.household,
             animal_guide=self._config.animal_guide,
+            reference_photos=self._reference_photos,
+            reference_description=self._reference_description,
         )
 
     def _keyframes(self, clip: ClipRecord, allow_cloud: bool) -> list[Keyframe]:

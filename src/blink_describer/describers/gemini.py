@@ -24,6 +24,8 @@ from blink_describer.describers.prompt import (
     SYSTEM_PROMPT,
     keyframe_label,
     keyframes_intro,
+    reference_intro,
+    reference_label,
     video_instruction,
 )
 from blink_describer.describers.schema import description_json_schema
@@ -61,6 +63,7 @@ class GeminiDescriber(BaseDescriber):
             model=config.model,
             input_mode=config.input,
             use_household=config.use_household,
+            use_reference_photos=config.use_reference_photos,
         )
         self._config = config
         self._strip_audio = strip_audio_track
@@ -100,6 +103,16 @@ class GeminiDescriber(BaseDescriber):
             if cfg.thinking_level
             else None,
         )
+
+    def _reference_parts(self, request: DescribeRequest) -> list[types.Part]:
+        photos = request.context.reference_photos
+        if not photos:
+            return []
+        parts = [types.Part.from_text(text=reference_intro(request.context))]
+        for index, photo in enumerate(photos):
+            parts.append(types.Part.from_text(text=reference_label(index, len(photos))))
+            parts.append(types.Part.from_bytes(data=photo, mime_type="image/jpeg"))
+        return parts
 
     def _keyframe_parts(self, request: DescribeRequest) -> list[types.Part]:
         frames = request.keyframes
@@ -162,6 +175,7 @@ class GeminiDescriber(BaseDescriber):
                 else:
                     parts = self._keyframe_parts(request)
 
+                parts = [*self._reference_parts(request), *parts]
                 response = self._client.models.generate_content(
                     model=self.model,
                     contents=[types.Content(role="user", parts=parts)],

@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 
 from blink_describer.describers.schema import NO_ACTIVITY_SUMMARY
-from blink_describer.media import Keyframe
+from blink_describer.media import Keyframe, MediaError, reference_jpeg
+
+logger = logging.getLogger(__name__)
 
 SYSTEM_PROMPT = f"""\
 You analyse short motion-triggered clips from a home security camera and return a JSON object.
@@ -81,6 +85,9 @@ class ClipContext:
     household: str | None = None
     # How to tell apart the species seen around the house (config ``animal_guide``).
     animal_guide: str | None = None
+    # Photos of the household's own animals (config ``reference_photos``), JPEG bytes.
+    reference_photos: tuple[bytes, ...] = ()
+    reference_description: str | None = None
 
 
 def _part_of_day(hour: int) -> str:
@@ -122,6 +129,42 @@ def keyframes_intro(context: ClipContext, frames: Sequence[Keyframe]) -> str:
         f"The following {len(frames)} images are frames sampled evenly from the clip, "
         "in chronological order. Describe the clip as a whole."
     )
+
+
+def reference_intro(context: ClipContext) -> str:
+    who = context.reference_description or "our own dog"
+    return (
+        f"Reference photos of {who}, taken by these cameras (by day and in infrared at "
+        "night). They are NOT part of the clip. Use them only to recognise this animal if "
+        "you actually see an animal in the clip: one that matches them is this animal "
+        "(for a dog, report dog, not cat). Never report it unless it is clearly visible "
+        "in the clip itself."
+    )
+
+
+def reference_label(index: int, total: int) -> str:
+    return f"Reference photo {index + 1}/{total} (not from the clip):"
+
+
+def reference_photos_for(config: object) -> tuple[tuple[bytes, ...], str | None]:
+    """The configured photos and their description, loaded once (empty when none)."""
+    ref = getattr(config, "reference_photos", None)
+    if ref is None:
+        return (), None
+    photos = load_reference_photos(ref.files, ref.max_width)
+    logger.info("reference photos: %d of %d loaded", len(photos), len(ref.files))
+    return photos, ref.description
+
+
+def load_reference_photos(files: Sequence[Path], max_width: int) -> tuple[bytes, ...]:
+    """The photos as small JPEGs; missing or unreadable files are skipped with a warning."""
+    photos: list[bytes] = []
+    for path in files:
+        try:
+            photos.append(reference_jpeg(path, max_width))
+        except (MediaError, OSError) as exc:
+            logger.warning("reference photo %s skipped: %s", path, exc)
+    return tuple(photos)
 
 
 def keyframe_label(index: int, total: int, frame: Keyframe) -> str:

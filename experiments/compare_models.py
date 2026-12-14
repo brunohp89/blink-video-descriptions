@@ -46,7 +46,7 @@ from blink_describer.config import (
     load_config,
 )
 from blink_describer.describers.base import DescribeRequest, DescribeResult
-from blink_describer.describers.prompt import ClipContext
+from blink_describer.describers.prompt import ClipContext, reference_photos_for
 from blink_describer.digest import SPECIES_IT
 from blink_describer.evaluation import (
     LABEL_FIELDS,
@@ -159,7 +159,12 @@ def rated_clips(
     return out
 
 
-def _prepare(clip: RatedClip, config: AppConfig, need_keyframes: bool) -> PreparedClip:
+def _prepare(
+    clip: RatedClip,
+    config: AppConfig,
+    need_keyframes: bool,
+    references: tuple[tuple[bytes, ...], str | None] = ((), None),
+) -> PreparedClip:
     info = probe(clip.path)
     when = clip.record.recorded_at_utc
     context = ClipContext(
@@ -169,6 +174,8 @@ def _prepare(clip: RatedClip, config: AppConfig, need_keyframes: bool) -> Prepar
         duration_s=info.duration_s,
         household=config.household,
         animal_guide=config.animal_guide,
+        reference_photos=references[0],
+        reference_description=references[1],
     )
     media = config.media
     keyframes = (
@@ -269,6 +276,8 @@ def estimate_cost(config: AppConfig, backend: str, clips: int) -> float | None:
         tokens_in = _EST_PROMPT_TOKENS + _EST_VIDEO_TOKENS
     else:
         tokens_in = _EST_PROMPT_TOKENS + _EST_TOKENS_PER_FRAME * config.media.keyframes
+    if cfg.use_reference_photos and config.reference_photos is not None:
+        tokens_in += _EST_TOKENS_PER_FRAME * len(config.reference_photos.files)
     per_clip = (
         tokens_in * cfg.price_input_per_mtok + _EST_OUTPUT_TOKENS * cfg.price_output_per_mtok
     ) / 1_000_000
@@ -431,6 +440,14 @@ def run(argv: Sequence[str] | None = None) -> int:
     _write_labels(base.with_name(base.name + "_labels.csv"), clips)
     need_keyframes = any(d.input_mode == "keyframes" for d in describers)
     labels = {c.rel_path: c.label for c in clips}
+    references = reference_photos_for(config)
+    with_photos = [d.name for d in describers if d.use_reference_photos]
+    if with_photos and not references[0]:
+        logger.warning(
+            "%s should get reference photos but none were loaded: they run without them "
+            "(check reference_photos in config.yaml)",
+            ", ".join(with_photos),
+        )
 
     results: dict[str, list[DescribeResult]] = defaultdict(list)
     scored: list[tuple[str, Observation, Observation | None]] = []
@@ -445,7 +462,7 @@ def run(argv: Sequence[str] | None = None) -> int:
             if not todo:
                 continue
             try:
-                prepared = _prepare(clip, config, need_keyframes)
+                prepared = _prepare(clip, config, need_keyframes, references)
             except MediaError as exc:
                 logger.error("[%d/%d] skipping %s: %s", index, len(clips), clip.rel_path, exc)
                 continue

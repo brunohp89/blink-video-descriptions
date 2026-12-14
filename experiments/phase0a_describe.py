@@ -46,7 +46,7 @@ from blink_describer.describers.base import (
     DescribeResult,
 )
 from blink_describer.describers.factory import build_describer
-from blink_describer.describers.prompt import ClipContext
+from blink_describer.describers.prompt import ClipContext, reference_photos_for
 from blink_describer.evaluation import (
     ClipLabel,
     LabelError,
@@ -179,7 +179,13 @@ def _discover_clips(folder: Path, limit: int | None) -> list[Path]:
     return clips[:limit] if limit is not None else clips
 
 
-def _prepare_clip(path: Path, root: Path, config: AppConfig, need_keyframes: bool) -> PreparedClip:
+def _prepare_clip(
+    path: Path,
+    root: Path,
+    config: AppConfig,
+    need_keyframes: bool,
+    references: tuple[tuple[bytes, ...], str | None] = ((), None),
+) -> PreparedClip:
     info = probe(path)
     name = parse_clip_path(path)
     recorded_local = (
@@ -192,6 +198,8 @@ def _prepare_clip(path: Path, root: Path, config: AppConfig, need_keyframes: boo
         duration_s=info.duration_s,
         household=config.household,
         animal_guide=config.animal_guide,
+        reference_photos=references[0],
+        reference_description=references[1],
     )
     keyframes: Sequence[Keyframe] = ()
     if need_keyframes:
@@ -401,6 +409,7 @@ def run(argv: Sequence[str] | None = None) -> int:
         for name, cfg in config.describers.items()
     }
 
+    references = reference_photos_for(config)
     results: dict[str, list[DescribeResult]] = defaultdict(list)
     scored: list[tuple[str, Observation, Observation | None]] = []
     labelled_clips = 0
@@ -412,7 +421,7 @@ def run(argv: Sequence[str] | None = None) -> int:
         writer.writeheader()
         for clip_index, clip_path in enumerate(clips, start=1):
             try:
-                clip = _prepare_clip(clip_path, clips_root, config, need_keyframes)
+                clip = _prepare_clip(clip_path, clips_root, config, need_keyframes, references)
             except MediaError as exc:
                 logger.error("[%d/%d] skipping %s: %s", clip_index, len(clips), clip_path, exc)
                 continue

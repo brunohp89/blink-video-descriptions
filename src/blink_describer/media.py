@@ -140,6 +140,21 @@ def extract_keyframes(
     return frames
 
 
+def reference_jpeg(path: Path, max_width: int, jpeg_quality: int = 4) -> bytes:
+    """A photo (JPEG, PNG, WebP...) as a JPEG no wider than ``max_width``."""
+    ffmpeg = _require("ffmpeg")
+    jpeg = _run(
+        [
+            ffmpeg, "-v", "error", "-i", str(path), "-frames:v", "1",
+            "-vf", f"scale='min({max_width},iw)':-2", "-q:v", str(jpeg_quality),
+            "-f", "image2", "-c:v", "mjpeg", "pipe:1",
+        ]
+    )  # fmt: skip
+    if not jpeg:
+        raise MediaError(f"could not read the photo {path}")
+    return jpeg
+
+
 def strip_audio(src: Path, dst: Path) -> Path:
     """Copy the first video stream into ``dst`` without audio (no re-encode)."""
     ffmpeg = _require("ffmpeg")

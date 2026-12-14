@@ -18,10 +18,27 @@ from blink_describer.describers.base import (
     RawResponse,
     Usage,
 )
-from blink_describer.describers.prompt import SYSTEM_PROMPT, keyframe_label, keyframes_intro
+from blink_describer.describers.prompt import (
+    SYSTEM_PROMPT,
+    keyframe_label,
+    keyframes_intro,
+    reference_intro,
+    reference_label,
+)
 from blink_describer.describers.schema import description_json_schema
 
 logger = logging.getLogger(__name__)
+
+
+def _jpeg_block(jpeg: bytes) -> ContentBlockParam:
+    return {
+        "type": "image",
+        "source": {
+            "type": "base64",
+            "media_type": "image/jpeg",
+            "data": base64.standard_b64encode(jpeg).decode("ascii"),
+        },
+    }
 
 
 class AnthropicDescriber(BaseDescriber):
@@ -44,6 +61,7 @@ class AnthropicDescriber(BaseDescriber):
             model=config.model,
             input_mode="keyframes",
             use_household=config.use_household,
+            use_reference_photos=config.use_reference_photos,
         )
         self._config = config
         if client is None:
@@ -66,21 +84,17 @@ class AnthropicDescriber(BaseDescriber):
 
     def _content(self, request: DescribeRequest) -> list[ContentBlockParam]:
         frames = request.keyframes
-        content: list[ContentBlockParam] = [
-            {"type": "text", "text": keyframes_intro(request.context, frames)}
-        ]
+        photos = request.context.reference_photos
+        content: list[ContentBlockParam] = []
+        if photos:
+            content.append({"type": "text", "text": reference_intro(request.context)})
+            for index, photo in enumerate(photos):
+                content.append({"type": "text", "text": reference_label(index, len(photos))})
+                content.append(_jpeg_block(photo))
+        content.append({"type": "text", "text": keyframes_intro(request.context, frames)})
         for index, frame in enumerate(frames):
             content.append({"type": "text", "text": keyframe_label(index, len(frames), frame)})
-            content.append(
-                {
-                    "type": "image",
-                    "source": {
-                        "type": "base64",
-                        "media_type": "image/jpeg",
-                        "data": base64.standard_b64encode(frame.jpeg).decode("ascii"),
-                    },
-                }
-            )
+            content.append(_jpeg_block(frame.jpeg))
         return content
 
     def _call(self, request: DescribeRequest) -> RawResponse:

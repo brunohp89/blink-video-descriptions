@@ -155,6 +155,15 @@ Before anything else it checks the comments against the rated fields ("era una v
 with no animal ticked, "c'era il postino" with nobody outside, a negation such as "non
 un gatto" excepted) and lists the clips to fix in the app, with their link: a wrong
 label would penalise every model. `--check-notes` shows only that list.
+Reference photos of the dog: put 2-4 tight crops of it, taken by these cameras (by day,
+in infrared at night, one side view), in `/opt/blink-describer/reference/` and list them
+under `reference_photos:` in `config.yaml`. They are sent before the clip only to the
+describers with `use_reference_photos: true`: the `_ref` candidates
+(`gemini_flash_lite_video_ref`, `gemini_hydrogen_video_ref`, `claude_haiku_frames_ref`)
+run next to the plain ones in the same comparison, to see whether the dachshund stops
+being a cat and whether it starts appearing on empty clips. Only if both look right,
+set `use_reference_photos: true` on the production describers.
+
 `--list` shows the clips, the backends and an estimated cost and spends nothing; the
 real run asks before spending (`--yes` skips the question). `--only wrong` uses only
 the 👎 clips, `--limit 10` a first small batch. Results: `results/round6.csv` (one row

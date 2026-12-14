@@ -19,6 +19,19 @@ cameras:
 household: >-
   We have one small, sandy/light-brown long-haired dachshund.
 
+# Optional: photos of your own animals taken by these cameras, sent before each clip to
+# the describers with use_reference_photos: true (the household dachshund was often
+# called a cat). 2-4 tight crops: by day and in infrared at night, one side view. Paths
+# relative to the project folder (/opt/blink-describer); the folder is git-ignored and
+# included in the backup. Missing files are skipped with a warning.
+# reference_photos:
+#   description: our dog, a small sandy long-haired dachshund
+#   files:
+#     - reference/dog-day-side.jpg
+#     - reference/dog-night-1.jpg
+#     - reference/dog-night-2.jpg
+#   max_width: 512           # px; each photo costs about as much as a keyframe
+
 # Optional: how to tell apart the species seen around the house, given to every model.
 # Looks, size against objects of the scene and movement only: never write that an animal
 # "comes often", it makes the models report it on empty clips.
@@ -183,6 +196,37 @@ describers:
     effort: low
     price_input_per_mtok: 2.00
     price_output_per_mtok: 10.00
+    pricing_verified: true
+
+  # The same models with the reference photos of the dog (needs reference_photos above):
+  # does the dog stop being a cat, and does it start appearing on empty clips?
+  gemini_flash_lite_video_ref:
+    kind: gemini
+    model: gemini-3.1-flash-lite
+    input: video
+    use_household: false
+    use_reference_photos: true
+    price_input_per_mtok: 0.25
+    price_output_per_mtok: 1.50
+    pricing_verified: true
+
+  gemini_hydrogen_video_ref:
+    kind: gemini
+    model: gemini-4-hydrogen
+    input: video
+    thinking_level: low
+    use_reference_photos: true
+    price_input_per_mtok: 1.50
+    price_output_per_mtok: 7.50
+    pricing_verified: true
+
+  claude_haiku_frames_ref:
+    kind: anthropic
+    model: claude-haiku-5-5
+    effort: low
+    use_reference_photos: true
+    price_input_per_mtok: 0.10
+    price_output_per_mtok: 0.50
     pricing_verified: true
 
 # Production describer chain. The local model is skipped when the gaming PC is off or

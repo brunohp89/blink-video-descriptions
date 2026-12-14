@@ -73,6 +73,8 @@ class OpenAICompatibleConfig(_StrictModel):
     gpu_guard: GpuGuardConfig | None = None
     # Pass the top-level ``household`` pet notes to this model.
     use_household: bool = True
+    # Send the ``reference_photos`` (the household's own animals) with each clip.
+    use_reference_photos: bool = False
 
 
 class GeminiConfig(_StrictModel):
@@ -98,6 +100,8 @@ class GeminiConfig(_StrictModel):
     pricing_verified: bool = False
     # Pass the top-level ``household`` pet notes to this model.
     use_household: bool = True
+    # Send the ``reference_photos`` (the household's own animals) with each clip.
+    use_reference_photos: bool = False
 
 
 class AnthropicConfig(_StrictModel):
@@ -119,6 +123,18 @@ class AnthropicConfig(_StrictModel):
     price_output_per_mtok: float = Field(ge=0)
     pricing_verified: bool = False
     use_household: bool = True
+    use_reference_photos: bool = False
+
+
+class ReferencePhotosConfig(_StrictModel):
+    """Photos of the household's own animals taken by these cameras (day and infrared
+    night), sent before each clip to the describers with ``use_reference_photos: true``,
+    so that they recognise them (the dachshund was often called a cat). Paths are
+    relative to the folder the services run in (/opt/blink-describer)."""
+
+    description: str = "our own dog"
+    files: list[Path] = Field(min_length=1, max_length=6)
+    max_width: int = Field(default=512, ge=128, le=1024)
 
 
 DescriberConfig = Annotated[
@@ -287,6 +303,7 @@ DEFAULT_BACKUP_FILES = [
     "/opt/blink-describer/config.yaml",
     "/opt/blink-describer/.env",
     "/opt/blink-describer/web.env",
+    "/opt/blink-describer/reference",
     "/etc/systemd/system/cloudflared.service",
     "/etc/cloudflared",
     "/etc/systemd/system/blink-*",
@@ -415,6 +432,7 @@ class AppConfig(_StrictModel):
     # size against objects of the scene, movement). Given to every model. Write it as an
     # identification guide, never as "these animals come here often" (that primes them).
     animal_guide: str | None = None
+    reference_photos: ReferencePhotosConfig | None = None
     media: MediaConfig = Field(default_factory=MediaConfig)
     cloud: CloudConfig = Field(default_factory=CloudConfig)
     notifications: NotificationPolicyConfig = Field(default_factory=NotificationPolicyConfig)
