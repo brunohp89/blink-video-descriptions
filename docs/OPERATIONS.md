@@ -134,6 +134,31 @@ share of correct descriptions per model and the latest wrong ones, and
 (`clip` relative to the archive, plus verdict, model, model summary and note), ready
 for `evaluation.load_labels` and future prompt or model comparisons.
 
+## Compare models on the rated clips
+
+Every 👍/👎 stores what is really in the clip, so the rated clips are a labelled test
+set. `experiments/compare_models.py` reads them from the database (real camera and
+time), runs the chosen describers on each and scores them like Phase 0a: precision and
+recall per check (people outside/inside, animal, vehicle, package, notify), species
+accuracy, cost per clip and a monthly projection. Candidates are in
+`config.example.yaml` under "Candidates for the model comparison": Gemini 4 Neon and
+Carbon on video, Claude Haiku 5.5 and Sonnet 5.5 on keyframes (`kind: anthropic`, key
+`ANTHROPIC_API_KEY` in `.env`, from platform.claude.com).
+
+```bash
+cd /opt/blink-describer
+sudo .venv/bin/python -m experiments.compare_models --list --backends gemini_hydrogen_video,gemini_neon_video
+sudo .venv/bin/python -m experiments.compare_models --backends gemini_flash_lite_video,gemini_hydrogen_video,gemini_neon_video,gemini_carbon_video,claude_haiku_frames,claude_sonnet_frames --out results/round6
+```
+
+`--list` shows the clips, the backends and an estimated cost and spends nothing; the
+real run asks before spending (`--yes` skips the question). `--only wrong` uses only
+the 👎 clips, `--limit 10` a first small batch. Results: `results/round6.csv` (one row
+per clip and model), `round6_labels.csv` (the labels from the ratings) and
+`round6_metrics.csv`. Running again with the same `--out` resumes and skips what is
+done. To simulate chains on the same rows without calling any model:
+`.venv/bin/python experiments/rescore.py --results results/round6.csv --labels results/round6_labels.csv --chain lmstudio_pc,gemini_flash_lite_video,gemini_neon_video`.
+
 ## What alerts you
 
 | Problem | Alert |

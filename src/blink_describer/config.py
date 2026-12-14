@@ -100,7 +100,30 @@ class GeminiConfig(_StrictModel):
     use_household: bool = True
 
 
-DescriberConfig = Annotated[OpenAICompatibleConfig | GeminiConfig, Field(discriminator="kind")]
+class AnthropicConfig(_StrictModel):
+    """Anthropic Claude API on keyframes (Claude takes images, not video). Needs an API
+    key from the Claude Console (platform.claude.com), separate from a claude.ai plan."""
+
+    kind: Literal["anthropic"]
+    model: str
+    api_key_env: str = "ANTHROPIC_API_KEY"
+    timeout_s: float = Field(default=120.0, gt=0)
+    # Thinking depth (adaptive thinking is always on in current models); thinking tokens
+    # are billed as output. None = the model's default.
+    effort: Literal["low", "medium", "high", "xhigh", "max"] | None = "low"
+    max_tokens: int = Field(default=4096, ge=256)
+    # Constrain the answer to the description JSON schema (otherwise the prompt asks for
+    # JSON and the tolerant parser reads it).
+    structured_output: bool = False
+    price_input_per_mtok: float = Field(ge=0)
+    price_output_per_mtok: float = Field(ge=0)
+    pricing_verified: bool = False
+    use_household: bool = True
+
+
+DescriberConfig = Annotated[
+    OpenAICompatibleConfig | GeminiConfig | AnthropicConfig, Field(discriminator="kind")
+]
 
 
 class CloudConfig(_StrictModel):

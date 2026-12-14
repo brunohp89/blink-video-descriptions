@@ -146,6 +146,45 @@ describers:
     price_output_per_mtok: 7.50
     pricing_verified: true
 
+  # --- Candidates for the model comparison (experiments/compare_models.py) ---
+  # Official prices: aistudio.google.com/docs/pricing (Gemini) and
+  # platform.claude.com/docs/en/about-claude/pricing (Claude), checked 2026-12-11/14.
+  gemini_neon_video:
+    kind: gemini
+    model: gemini-4-neon
+    input: video
+    thinking_level: low
+    price_input_per_mtok: 3.00
+    price_output_per_mtok: 15.00
+    pricing_verified: true
+
+  gemini_carbon_video:
+    kind: gemini
+    model: gemini-4-carbon
+    input: video
+    thinking_level: low
+    price_input_per_mtok: 4.00
+    price_output_per_mtok: 20.00
+    pricing_verified: true
+
+  # Claude takes images, not video: the same keyframes as the local model. Needs
+  # ANTHROPIC_API_KEY in .env (Claude Console key, separate from a claude.ai plan).
+  claude_haiku_frames:
+    kind: anthropic
+    model: claude-haiku-5-5
+    effort: low                   # thinking depth; billed as output
+    price_input_per_mtok: 0.10    # prompts up to 100K tokens (ours are ~5K)
+    price_output_per_mtok: 0.50
+    pricing_verified: true
+
+  claude_sonnet_frames:
+    kind: anthropic
+    model: claude-sonnet-5-5
+    effort: low
+    price_input_per_mtok: 2.00
+    price_output_per_mtok: 10.00
+    pricing_verified: true
+
 # Production describer chain. The local model is skipped when the gaming PC is off or
 # busy; a clip where a model sees nothing is passed on to the next, stronger one.
 # Phase 0a rounds 2-3 (70 labelled clips), escalating when the answer would not notify:

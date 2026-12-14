@@ -300,7 +300,7 @@ external healthchecks.io heartbeat; security hardening after a white-box review;
 nightly encrypted Google Drive backup (rclone crypt, `drive.file` scope, own client ID
 because rclone's shared one is retired in 2026; settings, secrets, database, last 30
 days of clips; `docs/BACKUP.md`).
-Planned, waiting for enough 👎 feedback clips (decided 2026-12-11): one comparison round
+Ready (2026-12-14, `experiments/compare_models.py`, run on the Pi once about 100 clips are rated; see OPERATIONS.md): one comparison round
 on the labelled Phase 0a clips plus the badly described ones, same metrics (notify
 recall, species, cost per clip). Candidates and official prices on 2026-12-11:
 Gemini 4 Hydrogen ($1.50/$7.50, current), Neon ($3/$15), Carbon ($4/$20), all with

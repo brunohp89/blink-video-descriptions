@@ -49,6 +49,7 @@ src/blink_describer/
   gpu_guard.py       # asks the agent before every local LLM call
   evaluation.py      # Phase 0a labels and precision/recall
 experiments/
+  compare_models.py  # compare describers on the clips rated in the app (labels from 👍/👎)
   phase0a_describe.py
 deploy/
   pc_agent/start_gpu_agent.cmd   # starts the GPU agent on Windows

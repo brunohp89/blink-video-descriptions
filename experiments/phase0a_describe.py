@@ -32,7 +32,13 @@ from typing import Any
 from dotenv import load_dotenv
 
 from blink_describer.clips import parse_clip_path
-from blink_describer.config import AppConfig, ConfigError, GeminiConfig, load_config
+from blink_describer.config import (
+    AnthropicConfig,
+    AppConfig,
+    ConfigError,
+    GeminiConfig,
+    load_config,
+)
 from blink_describer.describers.base import (
     BaseDescriber,
     DescribeRequest,
@@ -348,7 +354,7 @@ def run(argv: Sequence[str] | None = None) -> int:
         format="%(asctime)s %(levelname)-7s %(name)s: %(message)s",
     )
     # Keep SDK request logs (which may include URLs) out of normal output.
-    for noisy in ("httpx", "httpx2", "openai", "google_genai"):
+    for noisy in ("httpx", "httpx2", "openai", "google_genai", "anthropic"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
     if args.init_labels is not None:
@@ -391,7 +397,7 @@ def run(argv: Sequence[str] | None = None) -> int:
     keyframes_dir = out_path.parent / f"{out_path.stem}_keyframes"
     need_keyframes = args.save_keyframes or any(d.input_mode == "keyframes" for d in describers)
     pricing_flags: dict[str, bool | None] = {
-        name: cfg.pricing_verified if isinstance(cfg, GeminiConfig) else None
+        name: cfg.pricing_verified if isinstance(cfg, GeminiConfig | AnthropicConfig) else None
         for name, cfg in config.describers.items()
     }
 

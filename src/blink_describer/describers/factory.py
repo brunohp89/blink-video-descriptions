@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-from blink_describer.config import AppConfig, GeminiConfig, OpenAICompatibleConfig
+from blink_describer.config import (
+    AnthropicConfig,
+    AppConfig,
+    GeminiConfig,
+    OpenAICompatibleConfig,
+)
 from blink_describer.describers.base import BaseDescriber, DescriberError
 from blink_describer.describers.chain import DescriberChain
 
@@ -17,6 +22,10 @@ def build_describer(name: str, config: AppConfig) -> BaseDescriber:
         from blink_describer.describers.local_vision import LocalVisionDescriber
 
         return LocalVisionDescriber(name, describer_config)
+    if isinstance(describer_config, AnthropicConfig):
+        from blink_describer.describers.anthropic_vision import AnthropicDescriber
+
+        return AnthropicDescriber(name, describer_config)
     if isinstance(describer_config, GeminiConfig):
         if not config.cloud.paid_tier_confirmed:
             raise CloudNotAllowedError(
