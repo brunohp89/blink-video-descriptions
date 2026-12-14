@@ -89,6 +89,27 @@ class ChainResult:
         """Compact trail, e.g. ``lmstudio_pc:quiet > gemini_flash_lite_video:found``."""
         return " > ".join(f"{step.backend}:{step.note}" for step in self.steps)
 
+    def step_records(self) -> list[dict[str, object]]:
+        """Every step with what its model said, for the clip page (``chain_steps``)."""
+        records: list[dict[str, object]] = []
+        for step in self.steps:
+            record: dict[str, object] = {"backend": step.backend, "note": step.note}
+            result = step.result
+            if result is not None:
+                description = result.description
+                record.update(
+                    provider=result.provider,
+                    model=result.model,
+                    summary=description.summary if description is not None else None,
+                    animals=list(description.animals) if description is not None else [],
+                    cost_usd=result.cost_usd,
+                    latency_ms=result.latency_ms,
+                    error=(result.error or "")[:300] or None,
+                    final=result is self.final,
+                )
+            records.append(record)
+        return records
+
 
 class DescriberChain:
     def __init__(

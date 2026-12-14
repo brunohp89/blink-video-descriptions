@@ -242,6 +242,7 @@ class Worker:
             description=desc.model_dump(),
             raw_text=final.raw_text,
             chain_path=result.path,
+            chain_steps=result.step_records(),
             throttled=throttled,
             latency_ms=final.latency_ms,
             cost_usd=result.cost_usd,

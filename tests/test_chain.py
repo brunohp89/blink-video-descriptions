@@ -203,6 +203,18 @@ def test_confusable_species_jump_to_the_last_describer() -> None:
     assert result.final is not None and result.final.backend == "strong"
     assert result.path == "local:species > lite:skipped > strong:found"
     assert lite.calls == []  # straight to the strongest describer
+    # What each step said, for the clip page.
+    records = result.step_records()
+    assert [(r["backend"], r["note"], r.get("final")) for r in records] == [
+        ("local", "species", False),
+        ("lite", "skipped", None),
+        ("strong", "found", True),
+    ]
+    assert (
+        records[0]["animals"] == ["cat"]
+        and records[2]["summary"] == "Oliver attraversa la terrazza."
+    )
+    assert "summary" not in records[1]  # never ran
 
     # A species not in the list stops as before (an animal notifies).
     lite = FakeDescriber("lite", _animal("squirrel"))

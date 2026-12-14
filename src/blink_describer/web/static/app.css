@@ -171,3 +171,12 @@ html[data-tab-nav="prev"]::view-transition-new(root) { animation-name: tab-in-le
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
+
+/* Clip page: every describer the clip went through. */
+.chain { margin: 4px 16px 0; }
+.chain .subhead { margin-top: 8px; }
+.chain-steps { margin: 0; padding-left: 22px; display: grid; gap: 8px; font-size: 14px; }
+.chain-steps li { overflow-wrap: anywhere; }
+.chain-steps li.idle { color: var(--muted); }
+.chain-steps li.idle strong { font-weight: 500; }
+.chain-said { margin: 2px 0 0; font-style: italic; }

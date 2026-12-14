@@ -161,11 +161,87 @@ def test_login_and_timeline(client: TestClient) -> None:
     assert "Nessun video" in yesterday
 
 
+def test_clip_page_shows_the_chain(client: TestClient, tmp_path: Path) -> None:
+    _login(client)
+    # Older analysis: only the compact path was kept.
+    page = client.get("/clip/1").text
+    assert "Catena di analisi" in page and "descrizione usata" in page
+    # "lite" is not in the configuration: named from the model kept with the description.
+    assert "<strong>Gemini M</strong>" in page
+    db = Database(_config(tmp_path).paths.db_path)
+    dog = {"summary": "Oliver esce sulla terrazza.", "animals": ["dog"]}
+    db.add_description(
+        clip_id=1,
+        backend="strong",
+        provider="gemini",
+        model="gemini-4-hydrogen",
+        summary=dog["summary"],
+        description=None,
+        raw_text=None,
+        chain_path="pc:species > lite:skipped > strong:found",
+        chain_steps=[
+            {
+                "backend": "pc",
+                "note": "species",
+                "provider": "openai_compatible",
+                "model": "qwen",
+                "summary": "Un gatto sulla terrazza.",
+                "animals": ["cat"],
+                "cost_usd": 0.0,
+                "latency_ms": 4200,
+                "error": None,
+                "final": False,
+            },
+            {"backend": "lite", "note": "skipped"},
+            {
+                "backend": "strong",
+                "note": "found",
+                "provider": "gemini",
+                "model": "gemini-4-hydrogen",
+                "summary": dog["summary"],
+                "animals": ["dog"],
+                "cost_usd": 0.014,
+                "latency_ms": 9000,
+                "error": None,
+                "final": True,
+            },
+        ],
+        throttled=False,
+        latency_ms=9000,
+        cost_usd=0.014,
+        notify=True,
+        notify_reasons=("animals",),
+        now=NOW,
+    )
+    db.close()
+    page = client.get("/clip/1").text
+    assert "Computer di casa" in page and "vede gatto: va direttamente all" in page
+    assert "«Un gatto sulla terrazza.»" in page and "4.2 s" in page
+    assert "lite" in page and "saltato" in page
+    assert "Gemini Hydrogen" in page and "$0.0140" in page
+    assert "<dd>Gemini Hydrogen</dd>" in page  # "Descritto da"
+
+
+def test_describer_names() -> None:
+    from blink_describer.web.app import describer_name, parse_chain_path
+
+    assert describer_name("gemini", "gemini-3.1-flash-lite", "x") == "Gemini Flash-Lite"
+    assert describer_name("gemini", "gemini-4-hydrogen", "x") == "Gemini Hydrogen"
+    assert describer_name("anthropic", "claude-sonnet-5-5", "x") == "Claude Sonnet"
+    assert describer_name("openai_compatible", "qwen/qwen3.5-9b", "x") == "Computer di casa"
+    assert describer_name(None, None, "old_one") == "old_one"
+    assert parse_chain_path("a:quiet > b:found") == [
+        {"backend": "a", "note": "quiet"},
+        {"backend": "b", "note": "found"},
+    ]
+    assert parse_chain_path("paused") == []
+
+
 def test_clip_page_and_media(client: TestClient) -> None:
     _login(client)
     page = client.get("/clip/1").text
     assert 'src="/media/clip/1"' in page and "Un cane attraversa la terrazza." in page
-    assert "Google Gemini" in page
+    assert "<dt>Descritto da</dt><dd>Gemini M</dd>" in page  # model "m" of the test clip
     assert 'data-back-clip="1"' in page  # app.js sends it back to the list it came from
     video = client.get("/media/clip/1", headers={"Range": "bytes=0-99"})
     assert video.status_code == 206 and len(video.content) == 100

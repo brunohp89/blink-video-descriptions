@@ -21,6 +21,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, tzinfo
 from pathlib import Path
+from typing import Any
 from urllib.parse import quote, urlencode, urlsplit
 
 from fastapi import FastAPI, Form, HTTPException, Request
@@ -320,7 +321,47 @@ def model_label(provider: str | None, model: str | None) -> str | None:
         return "Google Gemini (avanzato)" if "hydrogen" in (model or "") else "Google Gemini"
     if provider == "openai_compatible":
         return "Computer di casa"
+    if provider == "anthropic":
+        return "Claude"
     return provider
+
+
+def describer_name(kind: str | None, model: str | None, backend: str) -> str:
+    """Name of one describer of the chain: "Computer di casa", "Claude Sonnet",
+    "Gemini Flash-Lite", "Gemini Hydrogen"; the config name when unknown."""
+    if kind == "openai_compatible":
+        return "Computer di casa"
+    if kind in ("anthropic", "gemini") and model:
+        prefix = "claude-" if kind == "anthropic" else "gemini-"
+        words = [w for w in model.removeprefix(prefix).split("-") if not w[:1].isdigit()]
+        family = "-".join(w.capitalize() for w in words)
+        return f"{'Claude' if kind == 'anthropic' else 'Gemini'} {family}".strip()
+    return backend
+
+
+# What each describer of the chain decided (ChainStep.note), in words.
+_STEP_OUTCOMES = {
+    "found": "risultato finale",
+    "no-notify": "niente da notificare, passa al successivo",
+    "quiet": "niente di rilevante, passa al successivo",
+    "home": "qualcuno a casa e niente da notificare: si ferma qui",
+    "species": "va direttamente all'ultimo modello",
+    "skipped": "saltato",
+    "unavailable": "non disponibile",
+    "throttled": "saltato: tante clip ravvicinate",
+    "failed": "errore",
+    "no keyframes": "nessun fotogramma",
+}
+
+
+def parse_chain_path(path: str | None) -> list[dict[str, Any]]:
+    """``a:found > b:skipped`` -> steps, for clips analysed before chain_steps existed."""
+    steps: list[dict[str, Any]] = []
+    for part in (path or "").split(" > "):
+        backend, sep, note = part.strip().partition(":")
+        if sep and backend:
+            steps.append({"backend": backend, "note": note})
+    return steps
 
 
 def analysed_by(view: ClipView) -> str | None:
@@ -731,6 +772,7 @@ def create_app(
             return login_redirect(request)
         with database() as db:
             view = db.clip_view(clip_id)
+            chain_steps = db.latest_chain_steps(clip_id)
             pending = db.job_status(clip_id, "describe_now") in ("pending", "running")
             current_id = db.latest_description_id(clip_id)
             ratings = db.feedback_by_author(clip_id, current_id)
@@ -766,6 +808,7 @@ def create_app(
                 "day_label": day_label(local.date(), local_today()),
                 "badges": badges(view),
                 "analysed_by": analysed_by(view),
+                "chain": chain_view(view, chain_steps),
                 "back": f"/?day={local.date().isoformat()}",
             },
         )
@@ -912,6 +955,49 @@ def create_app(
             except (ValueError, KeyError, TypeError):
                 login["local"] = None
         return data
+
+    def chain_view(
+        view: ClipView, recorded: list[dict[str, Any]] | None
+    ) -> list[dict[str, object]]:
+        """Every describer the clip went through, in order, for the clip page."""
+        steps = recorded if recorded is not None else parse_chain_path(view.chain_path)
+        if recorded is None and steps and view.backend:
+            # Older analyses: only the path was kept; the final one is the describer
+            # that wrote the description.
+            for step in reversed(steps):
+                if step["backend"] == view.backend:
+                    # Its model was kept with the description, even if it has left
+                    # the configuration since.
+                    step.update(final=True, provider=view.provider, model=view.model)
+                    break
+        out: list[dict[str, object]] = []
+        for step in steps:
+            backend = str(step.get("backend", ""))
+            cfg = config.describers.get(backend)
+            kind = str(step.get("provider") or (cfg.kind if cfg is not None else "")) or None
+            model = str(step.get("model") or (cfg.model if cfg is not None else "")) or None
+            note = str(step.get("note", ""))
+            outcome = _STEP_OUTCOMES.get(note, note)
+            animals = [str(a) for a in step.get("animals") or []]
+            if note == "species" and animals:
+                names = ", ".join(_ANIMALS_IT.get(a, a) for a in animals)
+                outcome = f"vede {names}: {outcome}"
+            if note == "failed" and step.get("error"):
+                outcome = f"errore: {str(step['error'])[:160]}"
+            cost = step.get("cost_usd")
+            latency = step.get("latency_ms")
+            out.append(
+                {
+                    "name": describer_name(kind, model, backend),
+                    "outcome": outcome,
+                    "ran": note not in ("skipped", "unavailable", "throttled", "no keyframes"),
+                    "final": bool(step.get("final")),
+                    "summary": step.get("summary"),
+                    "cost": float(cost) if isinstance(cost, int | float) and cost else None,
+                    "seconds": latency / 1000 if isinstance(latency, int | float) else None,
+                }
+            )
+        return out
 
     def ai_quota_left(db: Database) -> bool:
         """Count today's AI searches; False once the daily limit is reached."""

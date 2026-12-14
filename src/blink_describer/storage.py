@@ -67,6 +67,7 @@ CREATE TABLE IF NOT EXISTS descriptions (
     description_json TEXT,
     raw_text TEXT,
     chain_path TEXT NOT NULL,
+    chain_steps TEXT,                -- JSON: each describer tried, its outcome and summary
     throttled INTEGER NOT NULL,
     latency_ms INTEGER,
     cost_usd REAL NOT NULL,
@@ -351,6 +352,7 @@ class Database:
         self._add_column("push_subscriptions", "digest", "INTEGER NOT NULL DEFAULT 1")
         # Off on every phone, also those already there.
         self._add_column("push_subscriptions", "system", "INTEGER NOT NULL DEFAULT 0")
+        self._add_column("descriptions", "chain_steps", "TEXT")
 
     def _add_column(self, table: str, column: str, definition: str) -> None:
         columns = {r["name"] for r in self._conn.execute(f"PRAGMA table_info({table})")}
@@ -565,12 +567,13 @@ class Database:
         notify: bool,
         notify_reasons: tuple[str, ...],
         now: datetime,
+        chain_steps: Sequence[dict[str, Any]] | None = None,
     ) -> int:
         cur = self._conn.execute(
             "INSERT INTO descriptions (clip_id, backend, provider, model, summary,"
-            " description_json, raw_text, chain_path, throttled, latency_ms, cost_usd,"
-            " notify, notify_reasons, created_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " description_json, raw_text, chain_path, chain_steps, throttled, latency_ms,"
+            " cost_usd, notify, notify_reasons, created_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 clip_id,
                 backend,
@@ -580,6 +583,7 @@ class Database:
                 json.dumps(description, ensure_ascii=False) if description is not None else None,
                 raw_text,
                 chain_path,
+                json.dumps(list(chain_steps), ensure_ascii=False) if chain_steps else None,
                 int(throttled),
                 latency_ms,
                 cost_usd,
@@ -1104,6 +1108,20 @@ class Database:
         sql += " ORDER BY c.recorded_at_utc DESC, c.id DESC LIMIT ?"
         params.append(limit)
         return [self._view(row) for row in self._conn.execute(sql, params)]
+
+    def latest_chain_steps(self, clip_id: int) -> list[dict[str, Any]] | None:
+        """The steps of the clip's latest analysis; None when not recorded (older ones)."""
+        row = self._conn.execute(
+            "SELECT chain_steps FROM descriptions WHERE clip_id = ? ORDER BY id DESC LIMIT 1",
+            (clip_id,),
+        ).fetchone()
+        if row is None or not row["chain_steps"]:
+            return None
+        try:
+            steps = json.loads(row["chain_steps"])
+        except ValueError:
+            return None
+        return [s for s in steps if isinstance(s, dict)] if isinstance(steps, list) else None
 
     def clip_view(self, clip_id: int) -> ClipView | None:
         row = self._conn.execute(self._VIEW_SQL + " WHERE c.id = ?", (clip_id,)).fetchone()

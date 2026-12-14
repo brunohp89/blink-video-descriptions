@@ -24,8 +24,25 @@
     <dt>Giorno</dt><dd>{{ day_label }}</dd>
     <dt>Durata</dt><dd>{{ "%.0f"|format(clip.duration_s) }} s</dd>
     {% if clip.notified %}<dt>Notifica</dt><dd>inviata</dd>{% endif %}
-    {% if analysed_by %}<dt>Descritto da</dt><dd>{{ analysed_by }}</dd>{% endif %}
+    {% set final_step = chain|selectattr("final")|list|last if chain else none %}
+    {% if final_step %}<dt>Descritto da</dt><dd>{{ final_step.name }}</dd>
+    {% elif analysed_by %}<dt>Descritto da</dt><dd>{{ analysed_by }}</dd>{% endif %}
   </dl>
+
+  {% if chain %}
+  <section class="chain" aria-label="Catena di analisi">
+    <h2 class="subhead">Catena di analisi</h2>
+    <ol class="chain-steps">
+      {% for s in chain %}
+      <li class="{% if s.final %}final{% elif not s.ran %}idle{% endif %}">
+        <strong>{{ s.name }}</strong>{% if s.final %} <span class="pill on">descrizione usata</span>{% endif %}
+        <span class="muted"> · {{ s.outcome }}{% if s.seconds is not none %} · {{ "%.1f"|format(s.seconds) }} s{% endif %}{% if s.cost %} · ${{ "%.4f"|format(s.cost) }}{% endif %}</span>
+        {% if s.summary and not s.final %}<p class="chain-said">«{{ s.summary }}»</p>{% endif %}
+      </li>
+      {% endfor %}
+    </ol>
+  </section>
+  {% endif %}
 
   {% if clip.summary %}
   <section class="feedback" aria-label="Valutazione della descrizione">
