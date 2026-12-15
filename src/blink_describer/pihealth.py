@@ -18,7 +18,7 @@ import os
 import re
 import shutil
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import timedelta
 from pathlib import Path
@@ -31,7 +31,16 @@ USB_DEVICES = Path("/sys/bus/usb/devices")
 # Automatic updates (deploy/auto-updates.sh): apt touches the stamp after each
 # successful daily refresh; Debian creates the flag when an update needs a reboot.
 AUTO_UPDATES_CONF = Path("/etc/apt/apt.conf.d/20auto-upgrades")
-UPDATE_STAMP = Path("/var/lib/apt/periodic/update-success-stamp")
+# Any of these, the newest, says when the automatic updates last ran.
+UPDATE_STAMPS = (
+    Path("/var/lib/apt/periodic/update-success-stamp"),
+    Path("/var/lib/apt/periodic/upgrade-stamp"),
+    Path("/var/lib/apt/periodic/unattended-upgrades-stamp"),
+    Path("/var/log/unattended-upgrades/unattended-upgrades.log"),
+)
+# The mounts of the real system: the describer service runs with ProtectSystem=strict,
+# so in its own /proc/mounts "/" always looks read-only (a false alarm).
+HOST_MOUNTS = Path("/proc/1/mounts")
 REBOOT_REQUIRED = Path("/run/reboot-required")
 
 UNDER_VOLTAGE_NOW, CAPPED_NOW, THROTTLED_NOW, SOFT_TEMP_NOW = 0x1, 0x2, 0x4, 0x8
@@ -188,7 +197,7 @@ def read_status(watched_mounts: list[str]) -> PiStatus:
         status.root_free_gb = round(root.free / 1e9, 1)
     except OSError:
         pass
-    if mounts := _read(Path("/proc/mounts")):
+    if mounts := _read(HOST_MOUNTS) or _read(Path("/proc/mounts")):
         status.read_only = read_only_mounts(mounts, watched_mounts)
     status.usb_storage = usb_storage_speeds()
     read_updates(status)
@@ -306,7 +315,7 @@ StatusReader = Callable[[], PiStatus]
 def read_updates(
     status: PiStatus,
     conf: Path = AUTO_UPDATES_CONF,
-    stamp: Path = UPDATE_STAMP,
+    stamp: Path | Sequence[Path] = UPDATE_STAMPS,
     flag: Path = REBOOT_REQUIRED,
     now: float | None = None,
 ) -> None:
@@ -316,10 +325,13 @@ def read_updates(
     current = time.time() if now is None else now
     text = _read(conf) or ""
     status.auto_updates = 'Unattended-Upgrade "1"' in text
-    try:
-        status.updates_age_days = round((current - stamp.stat().st_mtime) / 86400, 1)
-    except OSError:
-        status.updates_age_days = None
+    times: list[float] = []
+    for path in [stamp] if isinstance(stamp, Path) else stamp:
+        try:
+            times.append(path.stat().st_mtime)
+        except OSError:
+            continue
+    status.updates_age_days = round((current - max(times)) / 86400, 1) if times else None
     try:
         status.reboot_pending_days = round((current - flag.stat().st_mtime) / 86400, 1)
     except OSError:

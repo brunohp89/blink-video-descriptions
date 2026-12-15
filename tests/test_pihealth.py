@@ -4,6 +4,7 @@ import json
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from blink_describer.config import HealthConfig, load_config
 from blink_describer.health import HealthMonitor, current_problems
@@ -223,3 +224,27 @@ def test_automatic_updates_and_pending_reboot(tmp_path: Path) -> None:
     stamp.unlink()
     read_updates(status, conf, stamp, flag, now=now)
     assert "mai riusciti" in pi_problems(status, CFG)["pi_updates"][0]
+
+
+def test_newest_update_stamp_and_host_mounts(tmp_path: Path, monkeypatch: Any) -> None:
+    import os
+
+    from blink_describer import pihealth
+    from blink_describer.pihealth import read_updates
+
+    conf = tmp_path / "20auto"
+    conf.write_text('APT::Periodic::Unattended-Upgrade "1";\n')
+    old, new = tmp_path / "update-success-stamp", tmp_path / "unattended-upgrades.log"
+    now = 1_800_000_000.0
+    for path, age in ((old, 9), (new, 1)):
+        path.write_text("")
+        os.utime(path, (now - age * 86400, now - age * 86400))
+    status = PiStatus()
+    read_updates(status, conf, [old, tmp_path / "missing", new], tmp_path / "flag", now=now)
+    assert status.updates_age_days == 1.0  # the newest trace of a run
+
+    # Inside the sandboxed service "/" is read-only; the host mounts tell the truth.
+    host = tmp_path / "host-mounts"
+    host.write_text("/dev/mmcblk0p2 / ext4 rw,noatime 0 0\n/dev/sda1 /mnt/ssd ext4 rw 0 0\n")
+    monkeypatch.setattr(pihealth, "HOST_MOUNTS", host)
+    assert pihealth.read_status(["/", "/mnt/ssd"]).read_only == []
