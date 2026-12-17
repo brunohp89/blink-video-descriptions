@@ -50,7 +50,7 @@ def model_loaded(
     openai_base_url: str,
     model: str,
     api_key: str | None,
-    timeout_s: float,
+    timeout_s: float | httpx.Timeout,
 ) -> bool | None:
     """Ask LM Studio whether ``model`` is in memory. None when the server cannot tell."""
     headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}

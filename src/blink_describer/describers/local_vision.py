@@ -9,6 +9,7 @@ import time
 from collections.abc import Callable
 
 import httpx
+import httpx2
 import openai
 from openai import OpenAI
 from openai.types.chat import (
@@ -103,13 +104,16 @@ class LocalVisionDescriber(BaseDescriber):
                 "%s skipped: PC offline, next check in %.0f s", self.name, self._offline_until - now
             )
             return False
+        health_timeout = httpx.Timeout(
+            self._config.health_timeout_s, connect=self._config.connect_timeout_s
+        )
         if self._gpu_guard is not None:
             loaded = model_loaded(
                 self._http,
                 self._config.base_url,
                 self.model,
                 self._api_key,
-                self._config.health_timeout_s,
+                health_timeout,
             )
             verdict = self._gpu_guard.check(model_loaded=loaded)
             if not verdict.allowed:
@@ -119,7 +123,10 @@ class LocalVisionDescriber(BaseDescriber):
                 return False
             logger.info("%s: %s", self.name, verdict.reason)
         try:
-            page = self._client.with_options(timeout=self._config.health_timeout_s).models.list()
+            list_timeout = httpx2.Timeout(  # the OpenAI SDK's own httpx
+                self._config.health_timeout_s, connect=self._config.connect_timeout_s
+            )
+            page = self._client.with_options(timeout=list_timeout).models.list()
         except openai.OpenAIError as exc:
             logger.warning("%s unreachable at %s: %s", self.name, self._config.base_url, exc)
             if isinstance(exc, openai.APIConnectionError):

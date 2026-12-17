@@ -32,7 +32,8 @@ class GpuGuard:
                 headers["Authorization"] = f"Bearer {token}"
             else:
                 logger.warning("GPU guard: %s is not set", config.token_env)
-        self._client = client or httpx.Client(timeout=config.timeout_s)
+        self._timeout = httpx.Timeout(config.timeout_s, connect=config.connect_timeout_s)
+        self._client = client or httpx.Client(timeout=self._timeout)
         self._headers = headers
 
     def _unreachable(self, why: str, offline: bool = False) -> GpuVerdict:
@@ -50,7 +51,7 @@ class GpuGuard:
         """
         cfg = self._config
         try:
-            response = self._client.get(cfg.url, headers=self._headers, timeout=cfg.timeout_s)
+            response = self._client.get(cfg.url, headers=self._headers, timeout=self._timeout)
             response.raise_for_status()
             payload: dict[str, Any] = response.json()
         except httpx.HTTPStatusError as exc:

@@ -44,6 +44,9 @@ class GpuGuardConfig(_StrictModel):
     url: str  # e.g. http://10.5.0.2:8765/status
     token_env: str | None = "GPU_AGENT_TOKEN"
     timeout_s: float = Field(default=3.0, gt=0)
+    # A PC that is on answers a connection on the home network in milliseconds: an
+    # offline one is given up on after this, not after timeout_s.
+    connect_timeout_s: float = Field(default=1.5, gt=0)
     gpu_index: int = Field(default=0, ge=0)
     # Free VRAM needed to LOAD the model (weights + margin; Qwen3.5-9B uses ~7 GB).
     min_free_vram_mb: int = Field(default=8000, ge=0)
@@ -63,6 +66,8 @@ class OpenAICompatibleConfig(_StrictModel):
     api_key_env: str | None = "LMSTUDIO_API_KEY"
     timeout_s: float = Field(default=180.0, gt=0)
     health_timeout_s: float = Field(default=5.0, gt=0)
+    # Connection part of the health checks (see GpuGuardConfig.connect_timeout_s).
+    connect_timeout_s: float = Field(default=1.5, gt=0)
     temperature: float = Field(default=0.0, ge=0, le=2)
     max_tokens: int = Field(default=1024, ge=64)
     # Send the JSON schema as ``response_format``. Disable for servers that reject it.

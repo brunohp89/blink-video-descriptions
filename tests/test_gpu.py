@@ -157,3 +157,15 @@ def test_guard_unreachable_policy() -> None:
     assert not _guard(None).check().allowed
     assert _guard(None, on_unreachable="allow").check().allowed
     assert not _guard({"error": "x"}, status=503).check().allowed
+
+
+def test_guard_gives_up_on_an_offline_pc_quickly() -> None:
+    seen: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.extensions["timeout"])
+        return httpx.Response(200, content=json.dumps(_payload()))
+
+    config = GpuGuardConfig.model_validate({"url": "http://pc:8765/status", "token_env": None})
+    GpuGuard(config, client=httpx.Client(transport=httpx.MockTransport(handler))).check()
+    assert seen[0]["connect"] == 1.5 and seen[0]["read"] == 3.0
