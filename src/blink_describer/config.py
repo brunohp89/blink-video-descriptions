@@ -246,9 +246,12 @@ class PathsConfig(_StrictModel):
 
 
 class IngestConfig(_StrictModel):
-    interval_s: float = Field(default=15.0, gt=0)
+    interval_s: float = Field(default=10.0, gt=0)
     # A clip is ready when size and mtime are unchanged over this many scans.
     stable_scans: int = Field(default=2, ge=2)
+    # While a clip is new or still changing, the next scan comes this soon instead of
+    # after interval_s (ffprobe must still read the file before it is archived).
+    settle_s: float = Field(default=3.0, gt=0)
     # Older clips (e.g. already on the drive at first start) are archived, not described.
     describe_max_age_h: float = Field(default=24.0, gt=0)
     # No push notification for clips older than this (late processing, backlog).

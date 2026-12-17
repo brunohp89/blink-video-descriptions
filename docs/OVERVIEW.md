@@ -74,7 +74,7 @@ flowchart LR
 | Service | In plain words |
 |---|---|
 | **Pretend USB drive** (`blink-gadget`) | the Pi tells the Sync Module "I am a USB stick"; behind the scenes the "stick" is a 16 GB file on the SSD |
-| **Describer** (`blink-describer`) | every 15 seconds looks for new clips, copies them to the archive, gets them described, decides whether to notify, and sends the notifications; it also checks who is home, the disk space and the Gemini credit |
+| **Describer** (`blink-describer`) | every 10 seconds looks for new clips (every 3 while one is still arriving), copies them to the archive, gets them described, decides whether to notify, and sends the notifications; it also checks who is home, the disk space and the Gemini credit |
 | **Web app** (`blink-web`) | the pages the phones show: video list, clip page, search, Diagnostica |
 | **Cloudflare connector** (`cloudflared`) | keeps a secure tunnel open to Cloudflare, so the app can be opened from anywhere without opening the router |
 | **Watchdog** (`blink-watchdog`) | every 15 seconds checks that the services run; restarts them if not, and tells us; every 5 minutes says "I am alive" to healthchecks.io |

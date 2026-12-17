@@ -52,3 +52,15 @@ def test_model_loaded_falls_back_to_v1_and_sends_token() -> None:
 
 def test_model_loaded_unknown_when_server_cannot_tell() -> None:
     assert model_loaded(_client({}, []), "http://pc:1234/v1", MODEL, None, 2) is None
+
+
+def test_model_loaded_asks_an_offline_pc_once() -> None:
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        raise httpx.ConnectTimeout("no answer", request=request)
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    assert model_loaded(client, "http://pc:1234/v1", MODEL, None, 2) is None
+    assert calls == ["/api/v0/models"]

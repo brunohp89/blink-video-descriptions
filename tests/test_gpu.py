@@ -151,6 +151,9 @@ def test_guard_on_measured_values(
 
 
 def test_guard_unreachable_policy() -> None:
+    offline = _guard(None).check()
+    assert not offline.allowed and not offline.reachable
+    assert _guard({"error": "x"}, status=503).check().reachable
     assert not _guard(None).check().allowed
     assert _guard(None, on_unreachable="allow").check().allowed
     assert not _guard({"error": "x"}, status=503).check().allowed

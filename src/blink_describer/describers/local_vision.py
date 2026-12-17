@@ -5,6 +5,8 @@ from __future__ import annotations
 import base64
 import logging
 import os
+import time
+from collections.abc import Callable
 
 import httpx
 import openai
@@ -38,6 +40,9 @@ logger = logging.getLogger(__name__)
 
 # Placeholder for servers without authentication: the SDK refuses an empty key.
 _NO_AUTH_KEY = "no-key"
+# After the PC did not answer, skip it this long: every check of an offline PC waits
+# for network timeouts (~6 s), which would delay each clip of a burst.
+OFFLINE_RETRY_S = 120.0
 
 
 class LocalVisionDescriber(BaseDescriber):
@@ -53,6 +58,7 @@ class LocalVisionDescriber(BaseDescriber):
         client: OpenAI | None = None,
         gpu_guard: GpuGuard | None = None,
         http_client: httpx.Client | None = None,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         super().__init__(
             name=name,
@@ -78,6 +84,8 @@ class LocalVisionDescriber(BaseDescriber):
             gpu_guard = GpuGuard(config.gpu_guard)
         self._gpu_guard = gpu_guard
         self._http = http_client or httpx.Client()
+        self._clock = clock
+        self._offline_until = 0.0  # clock value until which the PC is taken as offline
 
     def is_available(self) -> bool:
         """True if the GPU is free for us and the server lists the configured model.
@@ -86,8 +94,15 @@ class LocalVisionDescriber(BaseDescriber):
         while the PC is gaming; LM Studio is only asked whether the model is loaded,
         which decides how much free VRAM is required. With JIT loading the model list
         contains downloaded models, so a positive answer does not mean the model is
-        already in VRAM.
+        already in VRAM. A PC that did not answer is not asked again for
+        ``OFFLINE_RETRY_S`` seconds.
         """
+        now = self._clock()
+        if now < self._offline_until:
+            logger.info(
+                "%s skipped: PC offline, next check in %.0f s", self.name, self._offline_until - now
+            )
+            return False
         if self._gpu_guard is not None:
             loaded = model_loaded(
                 self._http,
@@ -99,12 +114,16 @@ class LocalVisionDescriber(BaseDescriber):
             verdict = self._gpu_guard.check(model_loaded=loaded)
             if not verdict.allowed:
                 logger.warning("%s skipped: %s", self.name, verdict.reason)
+                if not verdict.reachable:
+                    self._offline_until = now + OFFLINE_RETRY_S
                 return False
             logger.info("%s: %s", self.name, verdict.reason)
         try:
             page = self._client.with_options(timeout=self._config.health_timeout_s).models.list()
         except openai.OpenAIError as exc:
             logger.warning("%s unreachable at %s: %s", self.name, self._config.base_url, exc)
+            if isinstance(exc, openai.APIConnectionError):
+                self._offline_until = now + OFFLINE_RETRY_S
             return False
         model_ids = {model.id for model in page.data}
         if self.model not in model_ids:

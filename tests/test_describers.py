@@ -105,6 +105,45 @@ def test_local_vision_gives_up_after_two_invalid_outputs() -> None:
     assert result.raw_text == "still nope"
 
 
+def test_offline_pc_is_not_asked_again_for_two_minutes() -> None:
+    import httpx
+
+    from blink_describer.config import GpuGuardConfig
+    from blink_describer.describers.local_vision import OFFLINE_RETRY_S
+    from blink_describer.gpu_guard import GpuGuard
+
+    calls: list[str] = []
+
+    def offline(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        raise httpx.ConnectTimeout("no answer", request=request)
+
+    guard = GpuGuard(
+        GpuGuardConfig(url="http://pc:8765/status", token_env=None),
+        client=httpx.Client(transport=httpx.MockTransport(offline)),
+    )
+    config = OpenAICompatibleConfig(
+        kind="openai_compatible", base_url="http://pc:1234/v1", model="gemma"
+    )
+    now = [1000.0]
+    describer = LocalVisionDescriber(
+        "lmstudio_pc",
+        config,
+        client=_local([], [])._client,
+        gpu_guard=guard,
+        http_client=httpx.Client(transport=httpx.MockTransport(offline)),
+        clock=lambda: now[0],
+    )
+    assert not describer.is_available()
+    assert calls == ["/api/v0/models", "/status"]  # one try each, no second LM Studio path
+    now[0] += 30
+    assert not describer.is_available()
+    assert len(calls) == 2  # the next clips of the burst do not wait
+    now[0] += OFFLINE_RETRY_S
+    assert not describer.is_available()
+    assert len(calls) == 4  # asked again: the PC may be on now
+
+
 def test_local_model_missing_is_unavailable() -> None:
     describer = _local([], [])
     describer.model = "other-model"

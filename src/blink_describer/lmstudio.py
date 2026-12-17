@@ -60,6 +60,10 @@ def model_loaded(
             response = client.get(f"{root}{path}", headers=headers, timeout=timeout_s)
             response.raise_for_status()
             state = parse_loaded_state(response.json(), model)
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+            # The PC is off or unreachable: the other path is on the same server.
+            logger.debug("LM Studio unreachable: %s", exc)
+            return None
         except (httpx.HTTPError, ValueError) as exc:
             logger.debug("LM Studio %s unavailable: %s", path, exc)
             continue

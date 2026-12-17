@@ -18,6 +18,8 @@ logger = logging.getLogger(__name__)
 class GpuVerdict:
     allowed: bool
     reason: str
+    # False when the agent could not be reached at all (PC off or asleep).
+    reachable: bool = True
 
 
 class GpuGuard:
@@ -33,10 +35,11 @@ class GpuGuard:
         self._client = client or httpx.Client(timeout=config.timeout_s)
         self._headers = headers
 
-    def _unreachable(self, why: str) -> GpuVerdict:
+    def _unreachable(self, why: str, offline: bool = False) -> GpuVerdict:
         allowed = self._config.on_unreachable == "allow"
         action = "allowing" if allowed else "denying"
-        return GpuVerdict(allowed, f"GPU agent unavailable ({why}), {action} local inference")
+        reason = f"GPU agent unavailable ({why}), {action} local inference"
+        return GpuVerdict(allowed, reason, reachable=not offline)
 
     def check(self, model_loaded: bool | None = None) -> GpuVerdict:
         """Decide whether local inference may run now.
@@ -52,6 +55,8 @@ class GpuGuard:
             payload: dict[str, Any] = response.json()
         except httpx.HTTPStatusError as exc:
             return self._unreachable(f"HTTP {exc.response.status_code}")
+        except httpx.TransportError as exc:
+            return self._unreachable(type(exc).__name__, offline=True)
         except (httpx.HTTPError, ValueError) as exc:
             return self._unreachable(type(exc).__name__)
 

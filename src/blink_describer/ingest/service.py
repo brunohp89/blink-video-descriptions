@@ -2,7 +2,14 @@
 
 Every ``interval_s`` the image is mounted read-only, new ``.mp4`` files are tracked in
 the ledger, and a clip is archived once its size and mtime have been stable for
-``stable_scans`` scans and ``ffprobe`` can read it. Archived clips go to
+``stable_scans`` scans and ``ffprobe`` can read it. While a clip waits for that, the
+next scan comes after ``settle_s`` instead, so a clip is archived seconds after the
+Sync Module wrote it.
+
+Recording time: the camera's clock, written in the file name, can drift by minutes a
+day; the Sync Module's write time (the file's mtime) follows network time. When the
+two disagree by more than ``CLOCK_TOLERANCE`` for a clip written just now, the clip's
+start is taken as its write time minus its duration. Archived clips go to
 ``<data_dir>/clips/YYYY/MM/DD/`` (local date) with a SHA-256 checksum, and a
 ``describe`` job is queued unless the clip is older than ``describe_max_age_h``.
 Nothing is ever written to the image.
@@ -36,6 +43,11 @@ logger = logging.getLogger(__name__)
 
 MountFactory = Callable[[], AbstractContextManager[Path]]
 _CHUNK = 1024 * 1024
+# A camera clock further off than this from the Sync Module's write time is not used.
+CLOCK_TOLERANCE = timedelta(minutes=2)
+# The write time is trusted only for a clip written this recently (seen as it arrives);
+# for older files (backlog after downtime) the name stays the reference.
+_FRESH_WRITE = timedelta(minutes=30)
 
 
 @dataclass(frozen=True)
@@ -43,6 +55,25 @@ class ScanResult:
     seen: int
     archived: int
     queued: int
+    pending: int = 0  # clips seen but not stable yet: scan again soon
+
+
+def recording_start(
+    name_time: datetime | None, written: datetime, duration_s: float, now: datetime
+) -> tuple[datetime, float | None]:
+    """When the clip started, and how far off the camera clock is (None: not checked).
+
+    ``written`` is the Sync Module's write time, a second or two after the clip ended.
+    """
+    from_write = written - timedelta(seconds=duration_s)
+    if name_time is None:
+        return from_write, None
+    if not timedelta(minutes=-1) <= now - written <= _FRESH_WRITE:
+        return name_time, None
+    offset = (name_time - from_write).total_seconds()
+    if abs(offset) > CLOCK_TOLERANCE.total_seconds():
+        return from_write, offset
+    return name_time, offset
 
 
 def _copy_with_hash(source: Path, target: Path) -> str:
@@ -107,7 +138,7 @@ class IngestService:
         return result
 
     def _scan(self) -> ScanResult:
-        archived = queued = 0
+        archived = queued = pending = 0
         with self._mount() as root:
             self._record_usage(root)
             clips = list_clips(root)
@@ -116,14 +147,17 @@ class IngestService:
                 entry = self._db.ledger_observe(
                     str(clip.rel_path), clip.size_bytes, clip.mtime, now
                 )
-                if entry.archived or entry.stable_count < self._config.ingest.stable_scans:
+                if entry.archived:
+                    continue
+                if entry.stable_count < self._config.ingest.stable_scans:
+                    pending += 1
                     continue
                 result = self._archive(root, clip, now)
                 if result is None:
                     continue
                 archived += 1
                 queued += int(result)
-        return ScanResult(seen=len(clips), archived=archived, queued=queued)
+        return ScanResult(seen=len(clips), archived=archived, queued=queued, pending=pending)
 
     def _record_usage(self, root: Path) -> None:
         """Remember how full the Sync Module's drive is (alerts, Diagnostica)."""
@@ -149,7 +183,16 @@ class IngestService:
             return None
 
         name = parse_clip_path(Path(*clip.rel_path.parts))
-        recorded = name.recorded_at_utc or datetime.fromtimestamp(clip.mtime, UTC)
+        written = datetime.fromtimestamp(clip.mtime, UTC)
+        recorded, clock_offset = recording_start(
+            name.recorded_at_utc, written, info.duration_s, now
+        )
+        if recorded != name.recorded_at_utc and clock_offset is not None:
+            logger.warning(
+                "%s: camera clock off by %+.0f s, using the Sync Module's write time",
+                clip.rel_path.name,
+                clock_offset,
+            )
         local = recorded.astimezone(self._config.tz)
         target = _archive_target(self._config.paths.archive_dir, local, clip.rel_path.name)
         sha256 = _copy_with_hash(source, target)
@@ -170,24 +213,34 @@ class IngestService:
             return False
         self._db.enqueue(clip_id, "describe", now)
         logger.info(
-            "archived %s (%s, %.1f s, %.0f s after recording)",
+            "archived %s (%s, %.1f s, %.0f s after recording, %.0f s after writing, "
+            "camera clock %s)",
             target,
             name.camera or "unknown camera",
             info.duration_s,
             age.total_seconds(),
+            (now - written).total_seconds(),
+            "unchecked" if clock_offset is None else f"{clock_offset:+.0f} s",
         )
         return True
 
     def run(self, stop: Callable[[], bool]) -> None:
         """Scan until ``stop()`` returns True. Mount errors are logged and retried."""
-        interval = self._config.ingest.interval_s
-        logger.info("ingest started: %s every %.0f s", self._config.paths.image, interval)
+        cfg = self._config.ingest
+        logger.info(
+            "ingest started: %s every %.0f s (%.0f s while a clip settles)",
+            self._config.paths.image,
+            cfg.interval_s,
+            cfg.settle_s,
+        )
         while not stop():
+            wait = cfg.interval_s
             try:
-                self.scan_once()
+                if self.scan_once().pending:
+                    wait = min(cfg.settle_s, cfg.interval_s)
             except (ImageError, OSError) as exc:
                 logger.error("scan failed: %s", exc)
-            _sleep_until(stop, interval)
+            _sleep_until(stop, wait)
 
 
 def _sleep_until(stop: Callable[[], bool], seconds: float) -> None:
