@@ -203,6 +203,27 @@ describers:
     price_output_per_mtok: 10.00
     pricing_verified: true
 
+  # Gemini Helium (released 2026-12-18, same price as Hydrogen, video input; official
+  # aistudio.google.com/docs/pricing, checked 2026-12-19). Model ID without the "4".
+  gemini_helium_video:
+    kind: gemini
+    model: gemini-helium
+    input: video
+    thinking_level: low
+    price_input_per_mtok: 1.50
+    price_output_per_mtok: 7.50
+    pricing_verified: true
+
+  gemini_helium_video_ref:
+    kind: gemini
+    model: gemini-helium
+    input: video
+    thinking_level: low
+    use_reference_photos: true
+    price_input_per_mtok: 1.50
+    price_output_per_mtok: 7.50
+    pricing_verified: true
+
   # The same models with the reference photos of the dog (needs reference_photos above):
   # does the dog stop being a cat, and does it start appearing on empty clips?
   gemini_flash_lite_video_ref:
